@@ -1,0 +1,37 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+
+# Secrets
+private
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+
+# Build artifacts
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# AI / agent local state
+.claude/settings.json
+.opencode/local/
+.opencode/local.json
+.aider*
+
+# Git worktrees
+.worktrees/
+
+# Local mise configs (mise.toml is committed; these are personal overrides)
+mise.local.toml
+mise.local.lock
+.mise.local.toml
