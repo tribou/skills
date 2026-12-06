@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "herdr": {
+      "commit": "fc0f99a5c54e40e60270c4f91c20ebaef03bb924",
+      "computedHash": "344ecec0a92a8e56ae86c2bc4cd30d94478a4fb85790e0c8de35cb7cd7ef48a9",
+      "skillPath": "skills/herdr/SKILL.md",
+      "source": "herdrdev/herdr",
+      "sourceType": "github"
+    },
+    "security-review": {
+      "commit": "43a11657b19afaa96568f4736a14f80583b8f583",
+      "computedHash": "17a664332a57b2f83c08906e5d8eeb07da112b77466e7e7fca782bfd4e713695",
+      "skillPath": "skills/security-review/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
