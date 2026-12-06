@@ -54,7 +54,7 @@ If the user chose "now" for verify-\<app\>, run create-verification-skill as its
 | `pr_open_as` | `ready` | `draft`, marked ready once pr-steward's ready check passes, so CODEOWNERS aren't pinged before then |
 | `agents_may_merge` (read only by autopilot-full) | `true` | `false` |
 | `claim_issue`: assign yourself and comment when starting | `true` | `false` |
-| `ask_items`: where ask items go | `pr-blocked-section`: the PR body's "Blocked — needs human decision" section | `private`: `~/.local/state/tstack/asks/<key>.md` and the conversation |
+| `ask_items`: where ask items go | `pr-blocked-section`: the PR body's `## Blocked — needs human decision` section | `private`: `~/.local/state/tstack/asks/<key>.md` and the conversation |
 | `comments`: comment norms | explain why only | follow the repo |
 | `audit`: agent-usage-audit on | `true` | `false` |
 | `verify`: `now`, `later` or `never` | `later` | `later` |

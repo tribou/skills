@@ -9,7 +9,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | interrogate | `vendor/pstack/interrogate` | cursor/plugins | `pstack/skills/interrogate` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | blast-radius | `vendor/pstack/blast-radius` | cursor/plugins | `pstack/skills/blast-radius` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | benchmark-checklist | `vendor/pstack/benchmark-checklist` | cursor/plugins | `pstack/skills/benchmark-checklist` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| unslop | `vendor/pstack/unslop` | cursor/plugins | `pstack/skills/unslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| unslop | `skills/unslop` | cursor/plugins | `pstack/skills/unslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | technical-writing | `vendor/pstack/technical-writing` | cursor/plugins | `pstack/skills/technical-writing` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | bro | `vendor/pstack/bro` | cursor/plugins | `pstack/skills/bro` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | no-comments | `vendor/pstack/no-comments` | cursor/plugins | `pstack/skills/no-comments` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |

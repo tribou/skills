@@ -1,0 +1,47 @@
+#!/usr/bin/env bun
+// Check markdown for unslop's mechanical rules: dashes (13), banned words
+// (7, 23, 31), curly quotes (19) and emojis (18).
+//   lint <file-or-dir>...   exit 1 and list each hit as path:line: rule: text
+// Fenced code, inline code, and lines between <!-- unslop-lint off --> and
+// <!-- unslop-lint on --> are skipped.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+const banned = [
+  "additionally", "crucial", "delve", "enhance", "foster", "landscape", "pivotal",
+  "showcase", "testament", "underscore", "vibrant", "utilize", "leverage",
+  "in order to", "it is important to note",
+];
+const rules: [string, RegExp][] = [
+  ["13 dash", /[—–]| -{1,2} |\w--\w/],
+  ["19 curly quote", /[‘’“”]/],
+  ["18 emoji", /\p{Extended_Pictographic}/u],
+  ["7/23/31 banned word", new RegExp(`\\b(${banned.join("|")})`, "i")],
+];
+
+function files(path: string): string[] {
+  if (!statSync(path).isDirectory()) return [path];
+  return readdirSync(path).flatMap((name) =>
+    name.startsWith(".") || name === "node_modules" ? [] : files(join(path, name)),
+  ).filter((p) => p.endsWith(".md"));
+}
+
+let hits = 0;
+for (const file of process.argv.slice(2).flatMap(files)) {
+  let fenced = false;
+  let off = false;
+  readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (line.includes("<!-- unslop-lint off -->")) off = true;
+    if (line.includes("<!-- unslop-lint on -->")) off = false;
+    if (fenced || off || /^\s*(```|~~~)/.test(line)) return;
+    const text = line.replace(/`[^`]*`/g, "``").replace(/^\s*[-*] /, "").replace(/^\|.*\|$/, (row) => row.replace(/\| -+ /g, "| "));
+    for (const [rule, pattern] of rules) {
+      const match = text.match(pattern);
+      if (!match) continue;
+      hits++;
+      console.log(`${file}:${i + 1}: ${rule}: ${line.trim().slice(0, 120)}`);
+    }
+  });
+}
+process.exit(hits ? 1 : 0);
