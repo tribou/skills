@@ -17,8 +17,8 @@ Run these checks before creating the PR:
 
 ```bash
 test "$(grep -c '^## Review Focus$' .superpowers/sdd/plan.md)" -eq 1
-! awk '/^## Global Constraints$/{exit} {print}' .superpowers/sdd/plan.md | grep -q 'superpowers:executing-plans'
-awk '/^## Global Constraints$/{exit} {print}' .superpowers/sdd/plan.md | grep -q 'superpowers:subagent-driven-development'
+! awk '/^## Global Constraints$/{exit} {print}' .superpowers/sdd/plan.md | grep -q 'executing-plans'
+awk '/^## Global Constraints$/{exit} {print}' .superpowers/sdd/plan.md | grep -q 'subagent-driven-development'
 ```
 
 ## Empty seed and push

@@ -7,7 +7,7 @@ description: Use when brainstorming a feature or change whose written design sho
 
 ## Core principle
 
-**REQUIRED SUB-SKILL:** run `superpowers:brainstorming` (v7) as written. This skill is the "human partner's preference" v7 allows: the written design lives in a GitHub issue, not `docs/`. It adds only what v7 lacks: persistence to the issue, resume from the issue alone (any session, any harness), the `[DRAFT]` title prefix ("still being brainstormed"), and splits. Do not restate or reinterpret v7's dialogue, playbacks, sizing, spikes, visual companion, design shape, or builder check — follow them.
+**REQUIRED SUB-SKILL:** run `brainstorming` (v7) as written. This skill is the "human partner's preference" v7 allows: the written design lives in a GitHub issue, not `docs/`. It adds only what v7 lacks: persistence to the issue, resume from the issue alone (any session, any harness), the `[DRAFT]` title prefix ("still being brainstormed"), and splits. Do not restate or reinterpret v7's dialogue, playbacks, sizing, spikes, visual companion, design shape, or builder check — follow them.
 
 Exact `gh` commands, body shapes, and the `## Brainstorm state` section: `issue-lifecycle.md`.
 
