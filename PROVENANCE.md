@@ -1,8 +1,8 @@
 # Provenance
 
-Where each imported skill and reference came from, so it can be diffed against upstream. The `Imported to` column is the first path in this repo; a skill moves from `vendor/` to `skills/` when it is adapted (`git log --follow` tracks it). The license column names the upstream license; its full text sits in the skill folder as `LICENSE` (or in the reference folder).
+Where each imported skill and reference came from, so it can be diffed against upstream. The `Lives at` column is kept current: a skill moves from `vendor/` to `skills/` when it is adapted, and a renamed or merged skill points at its new folder. The license column names the upstream license; its full text sits in the skill folder as `LICENSE` (or in the reference folder).
 
-| Skill | Imported to | Source repo | Source path | Commit | License |
+| Skill | Lives at | Source repo | Source path | Commit | License |
 | --- | --- | --- | --- | --- | --- |
 | create-verification-skill | `vendor/pstack/create-verification-skill` | cursor/plugins | `pstack/skills/create-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | maintain-verification-skill | `vendor/pstack/maintain-verification-skill` | cursor/plugins | `pstack/skills/maintain-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
