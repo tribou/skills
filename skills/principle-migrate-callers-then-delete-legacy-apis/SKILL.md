@@ -12,3 +12,5 @@ disable-model-invocation: true
 - No external users depend on backward compatibility
 - The project can absorb coordinated breaking changes
 - The new API is part of a simplification or refactor initiative
+
+**Public-contract exception:** installed mobile apps, distributed CLIs, third-party API consumers, and servers running side by side during a rollout keep compatibility. Add the new version first, and remove the old one only after those clients have moved.

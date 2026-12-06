@@ -19,3 +19,5 @@ Optimize for the intended, verifiable end state rather than preserving smooth in
 - Declare where temporary breakage is acceptable
 - Keep high-signal checks for actively touched areas while migrating
 - Require full static and runtime verification at plan completion
+
+**Public-contract exception:** installed mobile apps, distributed CLIs, third-party API consumers, and servers running side by side during a rollout keep compatibility. Add the new version first, and remove the old one only after those clients have moved.
