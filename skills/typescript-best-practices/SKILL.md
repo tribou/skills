@@ -7,6 +7,8 @@ disable-model-invocation: true
 
 # TypeScript best practices
 
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
+
 Apply the **type-system-discipline** principle skill first.
 
 | Rule | Summary |

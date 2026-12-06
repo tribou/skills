@@ -6,10 +6,12 @@ disable-model-invocation: true
 
 # Technical writing
 
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
+
 Write so a tired engineer understands on the first read.
 
 - Cut every word that does no work.
-- Use the short, everyday word: "use", not "utilize".
+- Use the short, everyday word: "use", not `utilize`.
 - When a rule makes a sentence worse, fix the sentence another way or leave it alone.
 - Write the real symbol, file, flag, or command name, not a synonym or a description of it.
 - Don't invent jargon. Use the words a developer would say out loud. Say what a named pattern means the first time.
@@ -65,6 +67,6 @@ One document, one mode. Don't mix modes. Split and link instead.
 ## Voice and repo specifics
 
 - Apply the **unslop** skill to every doc this skill touches. That skill owns the slop-pattern catalog: AI vocabulary, filler, hedging, formatting tells.
-- PR descriptions and commit messages are writing too. Every layer except Diátaxis applies to them. A PR body is a briefing that a reviewer can read in under a minute. Do not paste swarm logs, SHA lists, or metric tables. Link them.
+- PR descriptions and commit messages are writing too. Every layer except Diátaxis applies to them. A PR body is a briefing that a reviewer can read in under a minute. Do not paste parallel-agent logs (see the **dispatching-parallel-agents** skill), SHA lists, or metric tables. Link them.
 - Product UI strings are not documentation. Use your product's copy guidelines for those.
 - Indent code snippets with tabs. Write real paths. Make every count or tree claim true at the commit that lands it, and include the command that regenerates it.

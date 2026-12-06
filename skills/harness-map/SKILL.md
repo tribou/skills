@@ -16,6 +16,7 @@ Every skill except tstack has `disable-model-invocation: true`, so the model nev
 
 - `<skills>` is the folder that holds the current skill's folder, exactly as the harness showed it. Claude Code shows it as the skill's base directory, for example `~/.claude/skills/spec-to-build`, so `<skills>` is `~/.claude/skills`. opencode prints `Base directory for this skill:` in the loaded skill.
 - Read the leaf at `<skills>/<name>/SKILL.md`. Build the path by dropping the last folder from the base directory. Never write `<base>/../<name>`, because the install links each skill folder, and `..` would follow the link out of the skills folder.
+- "The **x** principle skill" names the folder `principle-x`.
 - A project install by `npx skills` puts every skill in `.agents/skills/`, so the same rule holds there.
 
 ## Claude Code

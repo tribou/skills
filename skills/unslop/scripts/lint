@@ -2,7 +2,7 @@
 // Check markdown for unslop's mechanical rules: dashes (13), banned words
 // (7, 23, 31), curly quotes (19) and emojis (18).
 //   lint <file-or-dir>...   exit 1 and list each hit as path:line: rule: text
-// Fenced code, inline code, and lines between <!-- unslop-lint off --> and
+// Folders named scripts (code and test fixtures), fenced code, inline code, and lines between <!-- unslop-lint off --> and
 // <!-- unslop-lint on --> are skipped.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ const rules: [string, RegExp][] = [
 function files(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path];
   return readdirSync(path).flatMap((name) =>
-    name.startsWith(".") || name === "node_modules" ? [] : files(join(path, name)),
+    name.startsWith(".") || name === "node_modules" || name === "scripts" ? [] : files(join(path, name)),
   ).filter((p) => p.endsWith(".md"));
 }
 

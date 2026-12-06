@@ -55,6 +55,6 @@ Before returning a rewrite, confirm it didn't drop or change any fact, name, num
 
 ## Lint
 
-`<skills>/unslop/scripts/lint <file-or-dir>...` checks the mechanical rules (13 dashes, 7, 23 and 31 banned words, 19 curly quotes, 18 emojis) in markdown and lists each hit as `path:line`. It needs `bun`. Code spans, fenced code, and text between `<!-- unslop-lint off -->` and `<!-- unslop-lint on -->` are skipped. The lint finds only mechanical tells. Read for the rest.
+`<skills>/unslop/scripts/lint <file-or-dir>...` checks the mechanical rules (13 dashes, 7, 23 and 31 banned words, 19 curly quotes, 18 emojis) in markdown and lists each hit as `path:line`. It needs `bun`. Folders named `scripts`, code spans, fenced code, and text between `<!-- unslop-lint off -->` and `<!-- unslop-lint on -->` are skipped. The lint finds only mechanical tells. Read for the rest.
 
 Examples of each pattern, before and after, are in `references/patterns.md`.
