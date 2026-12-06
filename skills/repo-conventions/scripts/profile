@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Print this repo's tstack profile as JSON, or save onboarding answers.
+#
+#   profile [--unattended]      print the profile for the repo in the current directory
+#   profile save key=value ...  store answers for this repo
+#   profile key                 print the key answers are stored under
+#
+# Answers live in ${TSTACK_CONFIG_DIR:-~/.config/tstack}/repos.json, keyed by
+# the normalized remote URL. Nothing is written inside the repo.
+set -euo pipefail
+
+config_dir="${TSTACK_CONFIG_DIR:-$HOME/.config/tstack}"
+store="$config_dir/repos.json"
+
+repo_key() {
+  local url
+  if url="$(git remote get-url origin 2>/dev/null)"; then
+    url="${url%.git}"
+    url="${url#*://}"
+    url="${url#*@}"
+    printf '%s\n' "${url/://}"
+  else
+    git rev-parse --show-toplevel
+  fi
+}
+
+read_store() {
+  if [ -f "$store" ]; then cat "$store"; else echo '{}'; fi
+}
+
+write_store() {
+  mkdir -p "$config_dir"
+  local tmp
+  tmp="$(mktemp "$store.XXXXXX")"
+  cat >"$tmp"
+  mv "$tmp" "$store"
+}
+
+# Defaults per mode. "team" is also the team-safe profile used when an
+# unattended run finds no stored answer.
+defaults() {
+  case "$1" in
+    personal)
+      jq -n '{mode: "personal", spec: "github-issues", pr_open_as: "ready",
+        agents_may_merge: true, claim_issue: true, ask_items: "pr-blocked-section",
+        comments: "explain why only", audit: true, merge_commits_on_pr_branches: true,
+        verify: "later", verify_location: "committed"}'
+      ;;
+    team)
+      jq -n '{mode: "team", spec: "private-file", pr_open_as: "draft",
+        agents_may_merge: false, claim_issue: false, ask_items: "private",
+        comments: "follow the repo", audit: false, merge_commits_on_pr_branches: false,
+        verify: "later", verify_location: "per-user"}'
+      ;;
+  esac
+}
+
+# Facts read from the repo itself. Its own rules override personal skills.
+repo_facts() {
+  local root files=() f
+  root="$(git rev-parse --show-toplevel)"
+  for f in AGENTS.md CLAUDE.md CONTRIBUTING.md CONTRIBUTING .github/CONTRIBUTING.md \
+    .github/pull_request_template.md .github/PULL_REQUEST_TEMPLATE.md \
+    .github/PULL_REQUEST_TEMPLATE docs/pull_request_template.md \
+    .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+    [ -e "$root/$f" ] && files+=("$f")
+  done
+  local template=""
+  for f in "${files[@]}"; do
+    case "$f" in *pull_request_template* | *PULL_REQUEST_TEMPLATE*) template="$f" ;; esac
+  done
+  printf '%s\n' "${files[@]}" | jq -R . | jq -s --arg t "$template" \
+    '{repo_rules: map(select(length > 0)), pr_template: (if $t == "" then null else $t end)}'
+}
+
+cmd_profile() {
+  local unattended="${TSTACK_UNATTENDED:-}"
+  [ "${1:-}" = "--unattended" ] && unattended=1
+  local key entry
+  key="$(repo_key)"
+  entry="$(read_store | jq --arg k "$key" '.[$k] // null')"
+
+  if [ "$entry" = null ]; then
+    if [ -z "$unattended" ]; then
+      jq -n --arg k "$key" '{key: $k, onboarding: true}'
+      return 0
+    fi
+    entry='{"mode": "team", "pending": ["mode", "spec", "verify"]}'
+    read_store | jq --arg k "$key" --argjson e "$entry" '.[$k] = $e' | write_store
+  fi
+
+  local mode
+  mode="$(jq -r '.mode // "team"' <<<"$entry")"
+  jq -n --arg k "$key" --argjson d "$(defaults "$mode")" --argjson e "$entry" \
+    --argjson f "$(repo_facts)" '$d + $e + $f + {key: $k, onboarding: false}'
+}
+
+cmd_save() {
+  local key filter='.'
+  key="$(repo_key)"
+  local args=(--arg k "$key")
+  local i=0 pair
+  for pair in "$@"; do
+    args+=(--arg "k$i" "${pair%%=*}" --arg "v$i" "${pair#*=}")
+    filter+=" | .[\$k][\$k$i] = (\$v$i | try fromjson catch \$v$i)"
+    filter+=" | .[\$k].pending = ((.[\$k].pending // []) - [\$k$i])"
+    i=$((i + 1))
+  done
+  read_store | jq "${args[@]}" "$filter" | write_store
+  read_store | jq --arg k "$key" '.[$k]'
+}
+
+case "${1:-}" in
+  save) shift; cmd_save "$@" ;;
+  key) repo_key ;;
+  *) cmd_profile "$@" ;;
+esac
