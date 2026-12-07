@@ -20,7 +20,7 @@ query($owner: String!, $name: String!, $pr: Int!) {
       reviewThreads(first: 100) {
         nodes {
           id isResolved isOutdated path line
-          comments(first: 50) { nodes { databaseId author { login } createdAt body } }
+          comments(first: 50) { nodes { databaseId author { login __typename } createdAt body } }
         }
       }
     }
@@ -39,7 +39,7 @@ gh pr view "$pr" --json number,url,state,isDraft,mergeable,mergeStateStatus,head
       id, isResolved, isOutdated, path, line,
       first_comment_id: .comments.nodes[0].databaseId,
       author: .comments.nodes[0].author.login,
-      bot: ((.comments.nodes[0].author.login // "") | test("\\[bot\\]$|bot$"; "i")),
+      bot: (.comments.nodes[0].author.__typename == "Bot"),
       last_author: .comments.nodes[-1].author.login,
       comments: (.comments.nodes | map({id: .databaseId, author: .author.login, createdAt, body}))
     })),
