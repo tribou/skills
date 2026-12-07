@@ -18,7 +18,7 @@ Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL
 
 pr-steward starts after the PR opens, which in spec-to-build is after local review. It doesn't stop for the user until the ready check passes. Ask items are recorded and worked around, never waited on (the **never-block-on-the-human** principle skill).
 
-Write every reply, ask item and report through **unslop**.
+Write every reply, ask item and report through **unslop**. Before posting, check the repo's visibility (`gh repo view --json visibility`). In a public repo, a reply or report names no private repos or apps, local paths or emails, and links no screenshots of private apps; that proof stays local.
 
 ## One pass
 

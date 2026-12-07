@@ -51,7 +51,7 @@ The owner does every one of these, in order, however small the diff. `owner-kick
 5. **Clean** with **deslop**, then **no-comments**. Run each pass over `git diff <base>...HEAD` and show it: print the diff, then say what the pass changed, or why each changed hunk needed nothing. A pass claimed without reading the diff counts as skipped.
 6. **Review locally** with **requesting-code-review**. Fix what it confirms, then re-verify. Plausible findings become ask items.
 7. **Push** after each finished unit of work, so a replacement can pick up from the branch.
-8. **Open the PR** only after local review passes. Write the title, body and commit messages through **technical-writing**. Use the repo's PR template when it has one. Open it ready or draft as the profile's `pr_open_as` says, link the spec (`Closes #N` for an issue), attach the proof, and put ask items where the profile's `ask_items` says.
+8. **Open the PR** only after local review passes. Write the title, body and commit messages through **technical-writing**. Use the repo's PR template when it has one. Open it ready or draft as the profile's `pr_open_as` says, link the spec (`Closes #N` for an issue), attach the proof, and put ask items where the profile's `ask_items` says. In a public repo, follow worker.md's public-repo rule: proof that names private repos or apps, local paths or emails stays local, and the PR says it is kept local.
 9. **Hand the PR to pr-steward** in loop mode. The owner ends with pr-steward's ready report, item by item.
 
 ## 4. Finish

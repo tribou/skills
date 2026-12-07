@@ -14,4 +14,5 @@ You are working for the user. The user is the person this whole run works for, n
 - In your report, lead with what changed, label each claim as measured, inferred or guess, and never hand the user a check you could run.
 - PR title: `type(scope): subject`, in the repo's convention. Open the PR the way the repo-conventions profile says (ready or draft). The repo's own PR template and rules come first.
 - PR body: 40 lines at most, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`. Ask items go where the profile's `ask_items` says. Put evidence logs, run histories and long tables in a file or a PR comment, and link to them from the body.
+- Before you publish to a repo (a PR, comment, reply, report or commit message), check its visibility with `gh repo view --json visibility`. In a public repo, publish no private repo names, private app details, local paths, emails, or screenshots of private apps. That proof stays local, and the PR says it is kept local.
 - Never merge a PR. Only autopilot-full merges, and it does so itself.
