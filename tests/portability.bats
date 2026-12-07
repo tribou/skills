@@ -45,3 +45,13 @@ setup() {
   run bash -c "ls vendor"
   [[ "$output" != *pstack* ]] && [[ "$output" != *superpowers* ]] && [[ "$output" != *mattpocock* ]]
 }
+
+@test "portability: only autopilot-full names a merge command" {
+  run grep -rlnE 'gh pr merge|pr merge <|/pulls/[^ ]*/merge|enablePullRequestAutoMerge|mergePullRequest' skills/
+  echo "$output"
+  [ "$output" = "skills/autopilot-full/SKILL.md" ]
+}
+
+@test "portability: autopilot-full can only be started by the user" {
+  grep -qx 'disable-model-invocation: true' skills/autopilot-full/SKILL.md
+}
