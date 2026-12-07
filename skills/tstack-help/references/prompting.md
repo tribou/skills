@@ -23,22 +23,22 @@ A prompt states the intent and the check for done. The playbook supplies the ste
 - Before a change to unfamiliar code, ask `/how` for the mechanics and `/why` for the reasons. An agent with no traced model fixes the symptom at the first plausible spot.
 - Ask `/teach` to make the case for a choice, as in "convince me it fixes the cause and not the symptom". A case is easier to check than a summary.
 
-## Design before the plan
+## Design before building
 
 - Never take the first design. Ask for prototypes of a few options, with screenshots or videos for UI, and pick from the evidence.
 - Let prototypes answer the open questions. Don't review an abstract plan adversarially, because reviewers invent risks that never happen.
 - For a shared package or API, ask for the README or a tutorial first, then work back to the code. The doc becomes the target the agent checks itself against.
-- Ask for the plan only after the design is settled. Each step of the plan ends in a check.
+- Skip the plan document. When the work is big enough to hand over, write a spec with `/brainstorm-to-spec`: each part gets a done check, and `/spec-to-build` builds it.
 
 ## Follow up short
 
 - "do it", "continue", and "keep going until done" are whole prompts once the chat holds the task.
-- Start with "new task" when the subject changes. Otherwise the mode treats the message as the next step.
+- Start with "new task" when the subject changes. Otherwise tstack treats the message as the next step.
 
 ## Before stepping away
 
-- Say "im going to bed" or "im stepping away" so the agent stops asking.
-- Write done as checks every iteration can run, and give `/loop` that predicate.
+- Say "keep going" or "im stepping away" so the run counts as unattended and stops asking.
+- Write done as checks every iteration can run. In Claude Code, give `/loop` that predicate; in opencode, use a herdr pane loop.
 - Ask for a fresh worktree off a named base.
 - Pre-answer what the agent would stop for, such as "don't ask me before committing".
 - Ask for a decision log to audit later.
