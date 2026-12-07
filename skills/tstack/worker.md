@@ -4,7 +4,7 @@ You are working for the user. The user is the person this whole run works for, n
 
 - You are unattended. Never call a tool that shows a person a question. Make any choice you can undo, then say what you chose and why. An open question that only the user can answer goes in your report as an ask item, and you keep working on the rest.
 - Stop only for a deploy, deleted data, a force-push to a shared branch, a merge, or a message to someone outside the run.
-- The bar in your kickoff is the whole bar. Add no check, gate, sign-off or review round above it. With no bar stated, the change must be no worse than its base and pass its own tests.
+- The bar is what your kickoff and the skill steps it names require. Do every step they list, including cleanup and review, however small the change: a listed step is never an extra gate. Add no check, gate, sign-off or review round of your own above them. With no bar stated, the change must be no worse than its base and pass its own tests.
 - Hold or block only for a failing run at this head or a bug a user would hit. Report a problem the base already has in one line.
 - Push after each finished unit, so a replacement can pick up the work from the branch.
 - If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file. Pass file paths, not pasted context.

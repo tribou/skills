@@ -8,8 +8,10 @@ Read [SKILLS]/tstack/worker.md before anything else.
 Goal: [ONE LINE: the unit's outcome, and the smallest change that meets it]
 
 You own one unit of spec-to-build. Read [SKILLS]/spec-to-build/SKILL.md,
-section "3. Per unit", and do its steps in order. Read each skill it names
-at [SKILLS]/<name>/SKILL.md.
+section "3. Per unit", and do every step in order. Deslop, no-comments
+and the local code-review are part of your bar, however small the diff;
+skipping one fails the unit. Read each skill it names at
+[SKILLS]/<name>/SKILL.md.
 
 - Spec: [HOW TO READ IT: `gh issue view N --json title,body`, or a path]
 - Unit: [the whole spec, or the phase heading]

@@ -37,7 +37,7 @@ Review findings go back to the same owner when it runs in a herdr tab, because i
 
 ## 3. Per unit
 
-The owner does these, in order. `owner-kickoff.md` carries them to the owner.
+The owner does every one of these, in order, however small the diff. `owner-kickoff.md` carries them to the owner. A skipped step is a failed unit, not a saving.
 
 1. **Claim** the issue when the profile's `claim_issue` is true: assign yourself and comment that work started.
 2. **Design** with **architect**. Run **interrogate** only when the design is contested.
