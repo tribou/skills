@@ -10,7 +10,7 @@ Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL
 
 Split out of superpowers brainstorming v7. Run it once the written spec exists and before you hand it over.
 
-1. Start a fresh general subagent (see harness-map) with the prompt in `builder-check-prompt.md` in this folder. Fill in the domain and how to read the spec: for a GitHub issue, "Read issue #N with `gh issue view N --json title,body`"; for a file, its absolute path. The subagent gets the spec only, never this conversation.
+1. Start a fresh general subagent (see harness-map) with the prompt in `builder-check-prompt.md` in this folder. Fill in `[SKILLS]` (the folder that holds this skill's folder), the domain, and how to read the spec: for a GitHub issue, "Read issue #N with `gh issue view N --json title,body`"; for a file, its absolute path. The subagent gets the spec only, never this conversation.
 2. When you tell the user you're writing the spec up, say a reviewer will read it first and you may come back once with a few questions. Don't hand over until the check is back.
 3. Sort what the builder asks into three piles:
    - **Answered already** by the conversation or the project: put the answer in the spec.

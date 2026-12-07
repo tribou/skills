@@ -28,6 +28,7 @@ Merge a PR only when every one of these holds, checked right before the merge:
 3. No check was loosened to get green: no disabled or soft-failed check, no new allowlist entry, no raised budget. A loosened check found in the diff blocks the merge and becomes an ask item.
 4. No approval the forge requires was bypassed. Never give or skip a required approval.
 5. In a team repo, the profile says agents may merge.
+6. The PR doesn't change the repo's verify-\<app\> skill (`gh pr diff <pr> --name-only`, checked against the profile's verify location). A PR that does stops at ready with an ask item, because verification changes only with the user.
 
 Merge with the strategy the repo allows (`gh api repos/<owner>/<repo> --jq '{allow_merge_commit, allow_squash_merge, allow_rebase_merge}'`), preferring squash, then a merge commit: `gh pr merge <pr> --squash` (or `--merge`). Never `--admin`. Then read the PR back with `gh pr view <pr> --json state,mergedAt,baseRefName,mergeCommit`. A merge command can report success when it only queued the PR or armed auto-merge. A landed PR reads `MERGED` with trunk as its base.
 

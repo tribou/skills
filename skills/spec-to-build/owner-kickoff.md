@@ -20,8 +20,9 @@ skipping one fails the unit. Read each skill it names at
   from the worktree.
 - Verify skill: [PATH to verify-<app>/SKILL.md, or "none yet"]
 - Live verification: [runs side by side | wait for the parent's turn]
-- Subagents: [you may start them (herdr tab) | you write the code yourself
-  and the parent sends the reviewer (subagent fallback)]
+- Subagents: [you may start them (herdr tab) | you write the code yourself,
+  stop after step 7 and report, and the parent runs the local review, the
+  PR and pr-steward (subagent fallback)]
 
 Push after each finished unit of work. When pr-steward's ready check
 passes, end with its ready report, item by item, the PR link, and the

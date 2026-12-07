@@ -16,7 +16,9 @@ Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL
 2. Find the PR: the number given, or the current branch's PR.
 3. Read the repo's verify-\<app\> skill location from the profile, if it has one.
 
-pr-steward starts after the PR opens, which in spec-to-build is after local review. It doesn't stop for the user until the ready check passes. Ask items are recorded and worked around, never waited on.
+pr-steward starts after the PR opens, which in spec-to-build is after local review. It doesn't stop for the user until the ready check passes. Ask items are recorded and worked around, never waited on (the **never-block-on-the-human** principle skill).
+
+Write every reply, ask item and report through **unslop**.
 
 ## One pass
 
@@ -89,4 +91,5 @@ After a dismissal that fits a pattern, add the source to that pattern and raise 
 
 - Merge the PR, or name a merge command in a reply. Only **autopilot-full** merges.
 - Rebase, retarget or force-push.
+- Edit the repo's verify-\<app\> skill to make CI or a reviewer happy. A failing verify step the spec changed is drift: drive the real surface, record the proof, and write an ask item.
 - Block on the user for anything reversible.

@@ -1,10 +1,12 @@
 # Reviewer prompts
 
-Fill in the bracketed paths. Each prompt goes to a fresh subagent with no other context.
+Fill in the bracketed paths. `[SKILLS]` is the folder that holds the `code-review` folder. Each prompt goes to a fresh subagent with no other context. Its first line is the worker.md line every tstack kickoff starts with (**subagent-rules**).
 
 ## Bugs reviewer
 
 ```
+Read [SKILLS]/tstack/worker.md before anything else.
+
 Read [SPEC_FILE] for what the change is meant to do, and [DIFF_FILE] for the change.
 You may read files in [WORKTREE] to check a finding.
 
@@ -27,6 +29,8 @@ failure scenario, the proof. If nothing qualifies, say "no findings".
 ## Repo-rules reviewer
 
 ```
+Read [SKILLS]/tstack/worker.md before anything else.
+
 Read [SPEC_FILE] for intent, [DIFF_FILE] for the change, and these rule
 files: [RULE_FILES].
 
@@ -45,6 +49,8 @@ what in the diff breaks it. If nothing qualifies, say "no findings".
 ## Checker
 
 ```
+Read [SKILLS]/tstack/worker.md before anything else.
+
 Read [SPEC_FILE] for intent and [DIFF_FILE] for the change. You may read
 and run anything in [WORKTREE].
 
