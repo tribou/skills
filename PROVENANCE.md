@@ -69,7 +69,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | brainstorming-to-issue | `vendor/dotfiles/brainstorming-to-issue` | tribou/dotfiles | `skills/brainstorming-to-issue` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | issue-to-plan | `vendor/dotfiles/issue-to-plan` | tribou/dotfiles | `skills/issue-to-plan` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | plan-to-implementation | `vendor/dotfiles/plan-to-implementation` | tribou/dotfiles | `skills/plan-to-implementation` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
-| session-outline | `vendor/dotfiles/session-outline` | tribou/dotfiles | `skills/session-outline` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
+| session-outline | `skills/session-outline` | tribou/dotfiles | `skills/session-outline` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | agent-usage-audit | `skills/agent-usage-audit` | tribou/dotfiles | `skills/agent-usage-audit` | `101a6ce93fb74adc2f0142373597fe5e6971cffb` | MIT |
 | grilling | `skills/grilling` | mattpocock/skills | `skills/productivity/grilling` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
 | prototype | `skills/prototype` | mattpocock/skills | `skills/engineering/prototype` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |

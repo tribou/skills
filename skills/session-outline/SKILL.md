@@ -1,6 +1,7 @@
 ---
 name: session-outline
 description: Use when the user asks which agents or subagents ran, which skills or slash commands were used, which models did the work, or for an outline, summary, or audit of tool activity in a current or past Claude Code or opencode session.
+disable-model-invocation: true
 ---
 
 # Session Outline
@@ -13,7 +14,7 @@ The two runtimes store sessions completely differently, so the script has one ba
 
 ## Usage
 
-The script sits next to this SKILL.md — invoke it there, since each harness installs skills in its own directory (e.g. `~/.claude/skills/session-outline/` for Claude Code, `~/.config/opencode/skills/session-outline/` for opencode). Run from the project directory the session belongs to:
+The script sits next to this SKILL.md, in this skill's base directory (`<SKILL_DIR>` below). The tstack install links it into `~/.agents/skills/session-outline/` and `~/.claude/skills/session-outline/`. Run from the project directory the session belongs to:
 
 ```bash
 <SKILL_DIR>/session-outline.sh                     # most recent session here, either runtime
@@ -26,7 +27,7 @@ Runtime is auto-detected: an `ses_`-prefixed id is opencode, a file path or UUID
 
 To find past sessions:
 - **Claude Code**: `ls -t ~/.claude/projects/<project-dir>/*.jsonl`, where `<project-dir>` is the absolute path with every non-alphanumeric character replaced by `-`. The user can also browse with `/resume`.
-- **opencode**: double any quote in the path before it reaches the query — `sqlite3` runs every statement the string contains, and `-readonly` does not stop `readfile()`/`writefile()`:
+- **opencode**: double any quote in the path before it reaches the query. `sqlite3` runs every statement the string contains, and `-readonly` does not stop `readfile()`/`writefile()`:
 
   ```bash
   w=$(pwd); w=${w//\'/\'\'}
@@ -44,7 +45,7 @@ Output lines:
 | `SKILL` | Skill loaded via the skill tool |
 | `AGENT [type]` | Subagent launched, with its description and the model it ran on in parentheses; deeper-indented lines are that agent's own skills and agents |
 
-The `Models:` header lists the models the main session's own turns ran on, in first-seen order — more than one means the model changed mid-session.
+The `Models:` header lists the models the main session's own turns ran on, in first-seen order: more than one means the model changed mid-session.
 
 Show the output to the user as-is in a code block. Add a short summary only if they asked for one.
 
@@ -57,7 +58,7 @@ lib/claude-code.sh      JSONL transcripts  -> records
 lib/opencode.sh         opencode.db SQLite -> records
 ```
 
-Backends share one contract. Each defines `backend_resolve <arg>`, `backend_header`, and `backend_records`, where `backend_records` emits `depth`, `kind`, `text`, `model` separated by `rec_sep` (US, `0x1f`) and the entry script owns all formatting. The separator is deliberately not a tab: bash treats tab as IFS whitespace and collapses runs of it, so an empty field would vanish and shift every field after it. To add a third runtime, add `lib/<name>.sh` implementing those three functions — no change to the renderer.
+Backends share one contract. Each defines `backend_resolve <arg>`, `backend_header`, and `backend_records`, where `backend_records` emits `depth`, `kind`, `text`, `model` separated by `rec_sep` (US, `0x1f`) and the entry script owns all formatting. The separator is deliberately not a tab: bash treats tab as IFS whitespace and collapses runs of it, so an empty field would vanish and shift every field after it. To add a third runtime, add `lib/<name>.sh` implementing those three functions. No change to the renderer.
 
 A session id given on the command line must be a plain identifier (`[A-Za-z0-9_-]+`); anything else is rejected rather than interpolated into a path or a query. `SESSION_OUTLINE_CLAUDE_PROJECTS_DIR` and `SESSION_OUTLINE_OPENCODE_DB` override the two session stores, which is how the tests drive the backends.
 
