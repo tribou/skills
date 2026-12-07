@@ -41,9 +41,9 @@ setup() {
   done
 }
 
-@test "portability: vendor/ holds only reference material and not-yet-merged imports" {
-  run bash -c "ls vendor"
-  [[ "$output" != *pstack* ]] && [[ "$output" != *superpowers* ]] && [[ "$output" != *mattpocock* ]]
+@test "portability: vendor/ holds only reference material" {
+  run ls vendor
+  [ "$output" = reference ]
 }
 
 @test "portability: only autopilot-full names a merge command" {
