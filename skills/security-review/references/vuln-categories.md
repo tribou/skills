@@ -1,4 +1,4 @@
-# Vulnerability Categories — Deep Reference
+# Vulnerability Categories: Deep Reference
 
 This file contains detailed detection guidance for every vulnerability category.
 Load this during Step 4 of the scan workflow.
@@ -33,7 +33,7 @@ User.findOne({ where: { id: userId } })  // ORM safe
 
 **Escalation checkers:**
 - Is the query result ever used in another query? (second-order)
-- Is the table/column name user-controlled? (cannot be parameterized — must allowlist)
+- Is the table/column name user-controlled? (cannot be parameterized; must allowlist)
 
 ---
 

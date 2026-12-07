@@ -1,13 +1,13 @@
 ---
 name: security-review
-description: 'AI-powered codebase security scanner that reasons about code like a security researcher — tracing data flows, understanding component interactions, and catching vulnerabilities that pattern-matching tools miss. Use this skill when asked to scan code for security vulnerabilities, find bugs, check for SQL injection, XSS, command injection, exposed API keys, hardcoded secrets, insecure dependencies, access control issues, or any request like "is my code secure?", "review for security issues", "audit this codebase", or "check for vulnerabilities". Covers injection flaws, authentication and access control bugs, secrets exposure, weak cryptography, insecure dependencies, and business logic issues across JavaScript, TypeScript, Python, Java, PHP, Go, Ruby, and Rust.'
+description: 'AI-powered codebase security scanner that reasons about code like a security researcher, tracing data flows, understanding component interactions, and catching vulnerabilities that pattern-matching tools miss. Use this skill when asked to scan code for security vulnerabilities, find bugs, check for SQL injection, XSS, command injection, exposed API keys, hardcoded secrets, insecure dependencies, access control issues, or any request like "is my code secure?", "review for security issues", "audit this codebase", or "check for vulnerabilities". Covers injection flaws, authentication and access control bugs, secrets exposure, weak cryptography, insecure dependencies, and business logic issues across JavaScript, TypeScript, Python, Java, PHP, Go, Ruby, and Rust.'
 disable-model-invocation: true
 ---
 
 # Security Review
 
 An AI-powered security scanner that reasons about your codebase the way a human security
-researcher would — tracing data flows, understanding component interactions, and catching
+researcher would, tracing data flows, understanding component interactions, and catching
 vulnerabilities that pattern-matching tools miss.
 
 ## When to Use This Skill
@@ -28,18 +28,18 @@ Use this skill when the request involves:
 ## How This Skill Works
 
 Unlike traditional static analysis tools that match patterns, this skill:
-1. **Reads code like a security researcher** — understanding context, intent, and data flow
-2. **Traces across files** — following how user input moves through your application
-3. **Self-verifies findings** — re-examines each result to filter false positives
-4. **Assigns severity ratings** — CRITICAL / HIGH / MEDIUM / LOW / INFO
-5. **Proposes targeted patches** — every finding includes a concrete fix
-6. **Requires human approval** — nothing is auto-applied; you always review first
+1. **Reads code like a security researcher**: understanding context, intent, and data flow
+2. **Traces across files**: following how user input moves through your application
+3. **Self-verifies findings**: re-examines each result to filter false positives
+4. **Assigns severity ratings**: CRITICAL / HIGH / MEDIUM / LOW / INFO
+5. **Proposes targeted patches**: every finding includes a concrete fix
+6. **Requires human approval**: nothing is auto-applied; you always review first
 
 ## Execution Workflow
 
 Follow these steps **in order** every time:
 
-### Step 1 — Scope Resolution
+### Step 1: Scope Resolution
 Determine what to scan:
 - If a path was provided (`/security-review src/auth/`), scan only that scope
 - If no path given, scan the **entire project** starting from the root
@@ -47,7 +47,7 @@ Determine what to scan:
   go.mod, Cargo.toml, pom.xml, Gemfile, composer.json, etc.)
 - Read `references/language-patterns.md` to load language-specific vulnerability patterns
 
-### Step 2 — Dependency Audit
+### Step 2: Dependency Audit
 Before scanning source code, audit dependencies first (fast wins):
 - **Node.js**: Check `package.json` + `package-lock.json` for known vulnerable packages
 - **Python**: Check `requirements.txt` / `pyproject.toml` / `Pipfile`
@@ -58,7 +58,7 @@ Before scanning source code, audit dependencies first (fast wins):
 - Flag packages with known CVEs, deprecated crypto libs, or suspiciously old pinned versions
 - Read `references/vulnerable-packages.md` for a curated watchlist
 
-### Step 3 — Secrets & Exposure Scan
+### Step 3: Secrets & Exposure Scan
 Scan ALL files (including config, env, CI/CD, Dockerfiles, IaC) for:
 - Hardcoded API keys, tokens, passwords, private keys
 - `.env` files accidentally committed
@@ -67,8 +67,8 @@ Scan ALL files (including config, env, CI/CD, Dockerfiles, IaC) for:
 - Database connection strings with credentials embedded
 - Read `references/secret-patterns.md` for regex patterns and entropy heuristics to apply
 
-### Step 4 — Vulnerability Deep Scan
-This is the core scan. Reason about the code — don't just pattern-match.
+### Step 4: Vulnerability Deep Scan
+This is the core scan. Reason about the code; don't just pattern-match.
 Read `references/vuln-categories.md` for full details on each category.
 
 **Injection Flaws**
@@ -105,14 +105,14 @@ Read `references/vuln-categories.md` for full details on each category.
 - Missing rate limiting on sensitive endpoints
 - Predictable resource identifiers
 
-### Step 5 — Cross-File Data Flow Analysis
+### Step 5: Cross-File Data Flow Analysis
 After the per-file scan, perform a **holistic review**:
 - Trace user-controlled input from entry points (HTTP params, headers, body, file uploads)
   all the way to sinks (DB queries, exec calls, HTML output, file writes)
 - Identify vulnerabilities that only appear when looking at multiple files together
 - Check for insecure trust boundaries between services or modules
 
-### Step 6 — Self-Verification Pass
+### Step 6: Self-Verification Pass
 For EACH finding:
 1. Re-read the relevant code with fresh eyes
 2. Ask: "Is this actually exploitable, or is there sanitization I missed?"
@@ -120,10 +120,10 @@ For EACH finding:
 4. Downgrade or discard findings that aren't genuine vulnerabilities
 5. Assign final severity: CRITICAL / HIGH / MEDIUM / LOW / INFO
 
-### Step 7 — Generate Security Report
+### Step 7: Generate Security Report
 Output the full report in the format defined in `references/report-format.md`.
 
-### Step 8 — Propose Patches
+### Step 8: Propose Patches
 For every CRITICAL and HIGH finding, generate a concrete patch:
 - Show the vulnerable code (before)
 - Show the fixed code (after)
@@ -134,6 +134,7 @@ For every CRITICAL and HIGH finding, generate a concrete patch:
 Explicitly state: **"Review each patch before applying. Nothing has been changed yet."**
 
 ## Severity Guide
+<!-- unslop-lint off -->
 
 | Severity | Meaning | Example |
 |----------|---------|---------|
@@ -142,28 +143,29 @@ Explicitly state: **"Review each patch before applying. Nothing has been changed
 | 🟡 MEDIUM | Exploitable with conditions or chaining | CSRF, open redirect, weak crypto |
 | 🔵 LOW | Best practice violation, low direct risk | Verbose errors, missing headers |
 | ⚪ INFO | Observation worth noting, not a vulnerability | Outdated dependency (no CVE) |
+<!-- unslop-lint on -->
 
 ## Output Rules
 
 - **Always** produce a findings summary table first (counts by severity)
-- **Never** auto-apply any patch — present patches for human review only
+- **Never** auto-apply any patch: present patches for human review only
 - **Always** include a confidence rating per finding (High / Medium / Low)
 - **Group findings** by category, not by file
-- **Be specific** — include file path, line number, and the exact vulnerable code snippet
-- **Explain the risk** in plain English — what could an attacker do with this?
+- **Be specific**: include file path, line number, and the exact vulnerable code snippet
+- **Explain the risk** in plain English: what could an attacker do with this?
 - If the codebase is clean, say so clearly: "No vulnerabilities found" with what was scanned
 
 ## Reference Files
 
 For detailed detection guidance, load the following reference files as needed:
 
-- `references/vuln-categories.md` — Deep reference for every vulnerability category with detection signals, safe patterns, and escalation checkers
+- `references/vuln-categories.md`: Deep reference for every vulnerability category with detection signals, safe patterns, and escalation checkers
   - Search patterns: `SQL injection`, `XSS`, `command injection`, `SSRF`, `BOLA`, `IDOR`, `JWT`, `CSRF`, `secrets`, `cryptography`, `race condition`, `path traversal`
-- `references/secret-patterns.md` — Regex patterns, entropy-based detection, and CI/CD secret risks
+- `references/secret-patterns.md`: Regex patterns, entropy-based detection, and CI/CD secret risks
   - Search patterns: `API key`, `token`, `private key`, `connection string`, `entropy`, `.env`, `GitHub Actions`, `Docker`, `Terraform`
-- `references/language-patterns.md` — Framework-specific vulnerability patterns for JavaScript, Python, Java, PHP, Go, Ruby, and Rust
+- `references/language-patterns.md`: Framework-specific vulnerability patterns for JavaScript, Python, Java, PHP, Go, Ruby, and Rust
   - Search patterns: `Express`, `React`, `Next.js`, `Django`, `Flask`, `FastAPI`, `Spring Boot`, `PHP`, `Go`, `Rails`, `Rust`
-- `references/vulnerable-packages.md` — Curated CVE watchlist for npm, pip, Maven, Rubygems, Cargo, and Go modules
+- `references/vulnerable-packages.md`: Curated CVE watchlist for npm, pip, Maven, Rubygems, Cargo, and Go modules
   - Search patterns: `lodash`, `axios`, `jsonwebtoken`, `Pillow`, `log4j`, `nokogiri`, `CVE`
-- `references/report-format.md` — Structured output template for security reports with finding cards, dependency audit, secrets scan, and patch proposal formatting
+- `references/report-format.md`: Structured output template for security reports with finding cards, dependency audit, secrets scan, and patch proposal formatting
   - Search patterns: `report`, `format`, `template`, `finding`, `patch`, `summary`, `confidence`

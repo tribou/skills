@@ -24,7 +24,7 @@ Frameworks Detected: <list>
 
 ### Executive Summary Table
 
-Always show this first — at a glance overview:
+Always show this first: at a glance overview:
 
 ```
 ┌────────────────────────────────────────────────┐
@@ -145,7 +145,7 @@ db.execute(query);
 
 AFTER (fixed):
 ```js
-// Line 47 — Fixed: Use parameterized query to prevent SQL injection
+// Line 47: Fixed: Use parameterized query to prevent SQL injection
 const query = 'SELECT * FROM users WHERE id = ?';
 db.execute(query, [req.params.id]);
 ```
@@ -191,4 +191,4 @@ Apply to every finding:
 | **MEDIUM** | Vulnerability likely exists but depends on runtime context, config, or call path the agent couldn't fully trace. |
 | **LOW** | Suspicious pattern detected but could be a false positive. Flag for human review. |
 
-Never omit confidence — it helps developers prioritize their review effort.
+Never omit confidence: it helps developers prioritize their review effort.
