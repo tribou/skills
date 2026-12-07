@@ -28,14 +28,14 @@ Infer the need from the message and the conversation. A named situation, such as
 
 Check the state that changes the answer, and mention it only when it does:
 
-- No `tstack` folder in `~/.claude/skills` or `~/.agents/skills` means the install hasn't run. Point to Get set up.
+- This skill's own base directory shows how tstack was installed: a home folder (`~/.claude/skills` or `~/.agents/skills`) means `install.sh`, and a project's `.claude/skills` or `.agents/skills` means `npx skills add`, which covers that project only. Mention it when the question is about installing, updating, or using tstack in another repo.
 - In a repo, `<skills>/repo-conventions/scripts/profile` printing `"onboarding": true` means the first workflow skill will ask the onboarding questions. Say so when the user is about to start one.
 - No verify-\<app\> skill in the repo (look in `.claude/skills/` and the profile's `verify_location`) means agents have no scripted way to drive the app. Mention `/create-verification-skill` when the question is about proving a change works.
 - opencode has no loop command. Anything that repeats on a timer needs herdr there.
 
 ## Get set up
 
-1. Clone tribou/skills and run `./install.sh`. It links every skill into `~/.agents/skills` (opencode) and `~/.claude/skills` (Claude Code and opencode), never changes a path it didn't create, and lists what it skipped. To use the skills in one project only, run `npx skills add tribou/skills` there.
+1. Clone tribou/skills and run `./install.sh`. It links every skill into `~/.agents/skills` (opencode) and `~/.claude/skills` (Claude Code and opencode), never changes a path it didn't create, and lists what it skipped. To use the skills in one project only, run `npx skills add tribou/skills` there. To update, `git pull` in the clone (the links follow it) and rerun `./install.sh` to link any new skills; a project install updates with `npx skills update`.
 2. The first workflow skill you run in a repo (spec-to-build, pr-steward, brainstorm-to-spec, autopilot-full) reads **repo-conventions**, which asks once: personal or team repo, where specs live, and whether to create a verify-\<app\> skill now, later or never. The answers go in `~/.config/tstack/repos.json`, never in the repo.
 3. Start a real task with a goal and a check that can pass or fail (Start a task).
 
