@@ -19,8 +19,9 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "portability: every skill except tstack has disable-model-invocation: true" {
-  for f in skills/*/SKILL.md; do
+@test "portability: every installed skill except tstack has disable-model-invocation: true" {
+  for f in skills/*/SKILL.md .agents/skills/*/SKILL.md; do
+    [ -f "$f" ] || continue
     name="$(basename "$(dirname "$f")")"
     front="$(awk '/^---$/ { n++; next } n == 1' "$f")"
     grep -qx "name: $name" <<<"$front" || { echo "name mismatch: $f"; return 1; }

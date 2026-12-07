@@ -29,6 +29,7 @@ provenance_paths() {
 
 @test "provenance: every .agents/skills copy is in the lock file and the notices file" {
   for d in .agents/skills/*/; do
+    [ -d "$d" ] || continue
     name="$(basename "$d")"
     jq -e --arg n "$name" '.skills[$n].source' third-party-skills.lock.json >/dev/null || { echo "not locked: $name"; return 1; }
     grep -qx "## $name" THIRD_PARTY_NOTICES.md || { echo "no notice: $name"; return 1; }

@@ -27,7 +27,7 @@ skill_names() {
   done
   [ "$count" -gt 0 ]
   [ -L "$HOME/.claude/skills/herdr" ]
-  [ -L "$HOME/.agents/skills/security-review" ]
+  [ "$(readlink "$HOME/.agents/skills/security-review")" = "$REPO/skills/security-review" ]
 }
 
 @test "install: a second run changes nothing" {

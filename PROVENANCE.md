@@ -91,4 +91,4 @@ Where each imported skill and reference came from, so it can be diffed against u
 | pause-safely (from the pause-safely playbook) | `skills/pause-safely` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/pause-safely.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | session-pickup (from the session-pickup playbook) | `skills/session-pickup` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/session-pickup.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | autopilot-full (from the autopilot-full and shipping playbooks) | `skills/autopilot-full` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/autopilot-full.md`, `pstack/skills/poteto-mode/playbooks/shipping.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| security-review | `vendor/awesome-copilot/security-review` | github/awesome-copilot | `skills/security-review` | `43a11657b19afaa96568f4736a14f80583b8f583` | MIT |
+| security-review | `skills/security-review` | github/awesome-copilot | `skills/security-review` | `43a11657b19afaa96568f4736a14f80583b8f583` | MIT |
