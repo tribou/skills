@@ -6,28 +6,28 @@ Where each imported skill and reference came from, so it can be diffed against u
 | --- | --- | --- | --- | --- | --- |
 | create-verification-skill | `vendor/pstack/create-verification-skill` | cursor/plugins | `pstack/skills/create-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | maintain-verification-skill | `vendor/pstack/maintain-verification-skill` | cursor/plugins | `pstack/skills/maintain-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| interrogate | `vendor/pstack/interrogate` | cursor/plugins | `pstack/skills/interrogate` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| interrogate | `skills/interrogate` | cursor/plugins | `pstack/skills/interrogate` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | blast-radius | `skills/blast-radius` | cursor/plugins | `pstack/skills/blast-radius` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | benchmark-checklist | `skills/benchmark-checklist` | cursor/plugins | `pstack/skills/benchmark-checklist` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | unslop | `skills/unslop` | cursor/plugins | `pstack/skills/unslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | technical-writing | `skills/technical-writing` | cursor/plugins | `pstack/skills/technical-writing` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | bro | `skills/bro` | cursor/plugins | `pstack/skills/bro` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| no-comments | `vendor/pstack/no-comments` | cursor/plugins | `pstack/skills/no-comments` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| no-comments | `skills/no-comments` | cursor/plugins | `pstack/skills/no-comments` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | typescript-best-practices | `skills/typescript-best-practices` | cursor/plugins | `pstack/skills/typescript-best-practices` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| no-prose | `vendor/pstack/no-prose` | cursor/plugins | `pstack/skills/no-prose` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| how | `vendor/pstack/how` | cursor/plugins | `pstack/skills/how` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| no-prose | `skills/no-prose` | cursor/plugins | `pstack/skills/no-prose` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| how | `skills/how` | cursor/plugins | `pstack/skills/how` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | why | `skills/why` | cursor/plugins | `pstack/skills/why` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | teach | `skills/teach` | cursor/plugins | `pstack/skills/teach` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | ketchup | `skills/ketchup` | cursor/plugins | `pstack/skills/ketchup` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| recall | `vendor/pstack/recall` | cursor/plugins | `pstack/skills/recall` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| recall | `skills/recall` | cursor/plugins | `pstack/skills/recall` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | in-your-own-words | `skills/in-your-own-words` | cursor/plugins | `pstack/skills/in-your-own-words` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | sharpen | `skills/sharpen` | cursor/plugins | `pstack/skills/sharpen` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| arena | `vendor/pstack/arena` | cursor/plugins | `pstack/skills/arena` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| arena | `skills/arena` | cursor/plugins | `pstack/skills/arena` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | architect | `skills/architect` | cursor/plugins | `pstack/skills/architect` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| show-me-your-work | `vendor/pstack/show-me-your-work` | cursor/plugins | `pstack/skills/show-me-your-work` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| figure-it-out | `vendor/pstack/figure-it-out` | cursor/plugins | `pstack/skills/figure-it-out` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| reflect | `vendor/pstack/reflect` | cursor/plugins | `pstack/skills/reflect` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| automate-me | `vendor/pstack/automate-me` | cursor/plugins | `pstack/skills/automate-me` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| show-me-your-work | `skills/show-me-your-work` | cursor/plugins | `pstack/skills/show-me-your-work` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| figure-it-out | `skills/figure-it-out` | cursor/plugins | `pstack/skills/figure-it-out` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| reflect | `skills/reflect` | cursor/plugins | `pstack/skills/reflect` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| automate-me | `skills/automate-me` | cursor/plugins | `pstack/skills/automate-me` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | create-formal-verification-skill | `skills/create-formal-verification-skill` | cursor/plugins | `pstack/skills/create-formal-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | maintain-formal-verification-skill | `skills/maintain-formal-verification-skill` | cursor/plugins | `pstack/skills/maintain-formal-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | statechart | `skills/statechart` | cursor/plugins | `pstack/skills/statechart` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
@@ -55,7 +55,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | principle-subtract-before-you-add | `skills/principle-subtract-before-you-add` | cursor/plugins | `pstack/skills/principle-subtract-before-you-add` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | principle-test-behavior-not-implementation | `skills/principle-test-behavior-not-implementation` | cursor/plugins | `pstack/skills/principle-test-behavior-not-implementation` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | principle-type-system-discipline | `skills/principle-type-system-discipline` | cursor/plugins | `pstack/skills/principle-type-system-discipline` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| comment-sicko | `vendor/pstack/comment-sicko` | cursor/plugins | `pstack/agents/comment-sicko.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| comment-sicko | `skills/comment-sicko` | cursor/plugins | `pstack/agents/comment-sicko.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | pstack reference | `vendor/reference/pstack` | cursor/plugins | `pstack/skills/poteto-mode, poteto-help/references, swarm, docs/harness` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | brainstorming | `vendor/superpowers/brainstorming` | obra/superpowers (copy in tribou/dotfiles) | `tribou/dotfiles .agents/skills/brainstorming (upstream skills/brainstorming)` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | using-git-worktrees | `vendor/superpowers/using-git-worktrees` | obra/superpowers (copy in tribou/dotfiles) | `tribou/dotfiles .agents/skills/using-git-worktrees (upstream skills/using-git-worktrees)` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
