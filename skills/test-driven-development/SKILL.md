@@ -1,9 +1,12 @@
 ---
 name: test-driven-development
-description: Use when implementing any feature or bugfix, before writing implementation code
+description: Use for a feature or bug fix wherever a cheap test path exists. Write the failing test first; where a test would need fragile mocks or heavy setup, use the closest real check instead
+disable-model-invocation: true
 ---
 
 # Test-Driven Development (TDD)
+
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
 ## Overview
 
@@ -15,24 +18,24 @@ Write the test first. Watch it fail. Write minimal code to pass.
 
 ## When to Use
 
-**Always:**
-- New features
-- Bug fixes
-- Refactoring
-- Behavior changes
+**Wherever a cheap test path exists**, for features and bug fixes alike: the codepath already has unit, component or integration tests you can extend, and the new test needs no broad setup. This follows pstack's tdd skill, widened from bug fixes to features.
 
-**Exceptions (ask your human partner):**
+**When the test path is not cheap**, because a test would need fragile mocks, heavy setup, slow end-to-end infrastructure, production-only state or large fixture churn, use the closest real check instead: the repo's `verify-<app>` skill, a targeted script, a reproduction command, or a log assertion. Run it before the change to watch it fail, and after to watch it pass. Prefer no new test over a bad test.
+
+**Exceptions:**
 - Throwaway prototypes
 - Generated code
 - Configuration files
 
-Thinking "skip TDD just this once"? Stop. That's rationalization.
+Thinking "skip TDD just this once" when a cheap test path exists? Stop. That's rationalization.
 
 ## The Iron Law
 
 ```
-NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
+NO PRODUCTION CODE WITHOUT A FAILING CHECK FIRST
 ```
+
+The check is a test wherever a cheap test path exists, and the closest real check otherwise.
 
 Write code before the test? Delete it. Start over.
 
