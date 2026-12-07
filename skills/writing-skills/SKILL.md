@@ -1,15 +1,18 @@
 ---
 name: writing-skills
 description: Use when creating new skills, editing existing skills, or verifying skills work before deployment
+disable-model-invocation: true
 ---
 
 # Writing Skills
+
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
 ## Overview
 
 **Writing skills IS Test-Driven Development applied to process documentation.**
 
-**Personal skills live in your runtime's skills directory** (`~/.claude/skills/` on Claude Code): see [codex-tools.md](../using-superpowers/references/codex-tools.md) or [gemini-tools.md](../using-superpowers/references/gemini-tools.md) for the path on those runtimes. Codex, Copilot CLI, and Gemini CLI all also recognize `~/.agents/skills/` as a cross-runtime alias.
+**tstack skills live in the tstack repo** under `skills/<name>/SKILL.md`, and its `install.sh` links them into `~/.agents/skills/` (opencode) and `~/.claude/skills/` (Claude Code and opencode). Follow the repo's `CLAUDE.md`: plain frontmatter (`name`, `description`, and `disable-model-invocation: true` on every skill except tstack), one copy for both harnesses, and leaves cited by name and read by path. Other personal skills go in `~/.claude/skills/`, which both harnesses read.
 
 You write test cases (pressure scenarios with subagents), watch them fail (baseline behavior), write the skill (documentation), watch tests pass (agents comply), and refactor (close loopholes).
 
@@ -142,6 +145,8 @@ Concrete results
 **Critical for discovery:** Future agents need to FIND your skill
 
 ### 1. Rich Description Field
+
+In tstack, every skill except tstack has `disable-model-invocation: true`, so the model never sees the description and nothing triggers by surprise. The description still matters: users read it in `npx skills add --list` and in the slash-command menu, and tstack's own description gates on the word "tstack". Follow the rules below anyway.
 
 **Purpose:** Your agent reads the description to decide which skills to load for a given task. Make it answer: "Should I read this skill right now?"
 
