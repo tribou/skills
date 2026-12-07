@@ -13,6 +13,7 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 ## Provenance and licenses
 
 - Every imported skill has a row in `PROVENANCE.md`: source repo, path, commit, license, and where it lives now. Update the row when a skill moves, is renamed or is merged.
+- The root `LICENSE` (MIT) covers anything without its own `LICENSE`, such as skills written here.
 - Every imported skill folder keeps the upstream `LICENSE` file. Apache-2.0 sources also keep any `NOTICE` file.
 - `.agents/skills/` copies keep their license in `THIRD_PARTY_NOTICES.md`, since `npx skills` copies only the skill folder.
 - Import verbatim in its own commit first, then adapt in later commits, so `git diff -M` shows each change.
