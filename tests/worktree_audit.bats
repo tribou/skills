@@ -45,3 +45,21 @@ bucket() { bash "$AUDIT" 2>/dev/null | awk -F'\t' -v w="$1" '$10 == w { print $9
   bash "$AUDIT" >/dev/null 2>&1
   [ "$(git worktree list)" = "$before" ]
 }
+
+@test "worktree-audit: a worktree path with a space keeps its full path and its edits" {
+  git worktree add -q -b wip "$W/my wt"
+  echo edit >>"$W/my wt/a"
+  [ "$(bucket "$W/my wt")" = hold-wip ]
+}
+
+@test "worktree-audit: finds Claude Code chats for a checkout path with an underscore" {
+  mkdir "$W/my_app"
+  git clone -q "$W/origin.git" "$W/my_app/repo" 2>/dev/null
+  cd "$W/my_app/repo"
+  git remote set-head origin main
+  git worktree add -q -b done "$W/my_app/wt"
+  proj="$HOME/.claude/projects/$(printf '%s' "$W/my_app/repo" | sed 's/[^a-zA-Z0-9]/-/g')"
+  mkdir -p "$proj"
+  printf '{"cwd":"%s"}\n' "$W/my_app/wt" >"$proj/s.jsonl"
+  [ "$(bucket "$W/my_app/wt")" = verify-recent-chat ]
+}
