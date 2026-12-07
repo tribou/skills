@@ -21,7 +21,21 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 - Plain `SKILL.md` with `name`, `description`, and optionally `disable-model-invocation`. No harness-only frontmatter, agent files, plugin manifests or per-harness copies. The skill ID is the folder name.
 - Leaf skills stay separate and are cited by name. Never fold one skill's content into another.
 - Use the writing-skills skill (`skills/writing-skills/SKILL.md`) to write or change a skill.
-- Run the unslop lint on every prose change.
+- Run the unslop lint on every prose change: `skills/unslop/scripts/lint skills/`. Wrap quoted bad examples in `<!-- unslop-lint off -->` and `<!-- unslop-lint on -->`.
+
+### Loading rule
+
+- Every skill except `tstack` has `disable-model-invocation: true`, so its description is never shown to the model. The user starts a skill by typing `/<name>`.
+- `tstack` has no `disable-model-invocation`. Its description says it is used only when the prompt says tstack, so launchers and other skills can still load it.
+- A skill that uses another skill reads it by path. Every skill that names others carries the leaf line: read `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it. Build that path as text and never with `..`, because the install links each skill folder on its own. "The **x** principle skill" is the folder `principle-x`.
+- An alias is a wrapper skill whose only content points at the real one (`babysit`, `tdd`). There is no `steward` wrapper, because Claude Code has a built-in `/steward`.
+
+### Portability
+
+- No harness tool names in skills. Write the plain action ("start a subagent", "ask a multiple-choice question") and let harness-map map it.
+- No `superpowers:` prefixes, Cursor paths or Cursor-only options. `tests/portability.bats` checks this.
+- Workflow skills read repo-conventions first. Its unattended rule decides whether a person is there to answer. An unattended run never asks: it takes the default the skill names and writes an ask item.
+- Only autopilot-full merges a PR or names a merge command.
 
 ## Tests
 
