@@ -19,6 +19,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | why | `skills/why` | cursor/plugins | `pstack/skills/why` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | teach | `skills/teach` | cursor/plugins | `pstack/skills/teach` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | ketchup | `skills/ketchup` | cursor/plugins | `pstack/skills/ketchup` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| tstack-help (from poteto-help) | `skills/tstack-help` | cursor/plugins | `pstack/skills/poteto-help` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | recall | `skills/recall` | cursor/plugins | `pstack/skills/recall` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | in-your-own-words | `skills/in-your-own-words` | cursor/plugins | `pstack/skills/in-your-own-words` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | sharpen | `skills/sharpen` | cursor/plugins | `pstack/skills/sharpen` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |

@@ -24,5 +24,6 @@ Every skill except `tstack` loads only when you type it. The ones you start:
 - `/pr-steward` (or `/babysit`) follows a PR through conflicts, threads and CI to its ready check.
 - `/autopilot-full <spec>` builds and merges. It is the only skill that merges.
 - `/pause-safely` and `/session-pickup` stop and resume a long run.
+- `/tstack-help <question>` answers questions about tstack and hands back a prompt to send. Start here when you forget what a skill does.
 
 `CLAUDE.md` describes the layout and the rules for changing it. `PROVENANCE.md` lists where each imported skill came from.
