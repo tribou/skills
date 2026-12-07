@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Print one JSON snapshot of a PR's state with plain gh calls:
+# state, draft, mergeable, head and base, checks, and review threads.
+#
+#   pr-state [<pr-number>]     defaults to the current branch's PR
+#
+# Run from inside the repo so gh infers it from the git remote.
+set -euo pipefail
+
+pr="${1:-$(gh pr view --json number --jq .number)}"
+repo="$(gh repo view --json owner,name --jq '.owner.login + "/" + .name')"
+owner="${repo%/*}"
+name="${repo#*/}"
+
+# shellcheck disable=SC2016 # GraphQL variables, not shell ones
+threads="$(gh api graphql -F owner="$owner" -F name="$name" -F pr="$pr" -f query='
+query($owner: String!, $name: String!, $pr: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $pr) {
+      reviewThreads(first: 100) {
+        nodes {
+          id isResolved isOutdated path line
+          comments(first: 50) { nodes { databaseId author { login } createdAt body } }
+        }
+      }
+    }
+  }
+}' --jq '.data.repository.pullRequest.reviewThreads.nodes')"
+
+# gh pr checks exits non-zero while checks fail or are pending; that is data here.
+checks="$(gh pr checks "$pr" --json name,state,bucket,link 2>/dev/null || true)"
+[ -n "$checks" ] || checks='[]'
+
+gh pr view "$pr" --json number,url,state,isDraft,mergeable,mergeStateStatus,headRefName,headRefOid,baseRefName |
+  jq --argjson threads "$threads" --argjson checks "$checks" '. + {
+    checks: $checks,
+    checks_summary: ($checks | group_by(.bucket) | map({key: .[0].bucket, value: length}) | from_entries),
+    threads: ($threads | map({
+      id, isResolved, isOutdated, path, line,
+      first_comment_id: .comments.nodes[0].databaseId,
+      author: .comments.nodes[0].author.login,
+      bot: ((.comments.nodes[0].author.login // "") | test("\\[bot\\]$|bot$"; "i")),
+      last_author: .comments.nodes[-1].author.login,
+      comments: (.comments.nodes | map({id: .databaseId, author: .author.login, createdAt, body}))
+    })),
+    unresolved: ($threads | map(select(.isResolved | not)) | length)
+  }'

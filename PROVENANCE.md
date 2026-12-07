@@ -86,3 +86,4 @@ Where each imported skill and reference came from, so it can be diffed against u
 | tstack (adapted from the poteto-mode router, worker.md and playbooks) | `skills/tstack` | cursor/plugins | `pstack/skills/poteto-mode` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | code-review (modeled on the plugin) | `skills/code-review` | anthropics/claude-plugins-official | `plugins/code-review` | `669039194fe272fe458c3c112cb6441b6dcc25a2` | Apache-2.0 |
 | deslop (from cursor-team-kit deslop) | `skills/deslop` | cursor/plugins | `cursor-team-kit/skills/deslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| pr-steward (from the Babysit playbook and bugbot-triage.md) | `skills/pr-steward` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/babysit.md`, `pstack/skills/poteto-mode/references/bugbot-triage.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
