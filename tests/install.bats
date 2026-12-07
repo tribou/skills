@@ -61,3 +61,22 @@ skill_names() {
   [ ! -L "$HOME/.claude/skills/no-such-skill" ]
   [ -L "$HOME/.claude/skills/foreign" ]
 }
+
+@test "install: every leaf a workflow skill names resolves beside it in both targets" {
+  "$REPO/install.sh" >/dev/null
+  for skill in spec-to-build tstack pr-steward autopilot-full brainstorm-to-spec; do
+    for target in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
+      # <skills> is the folder holding the skill's folder, exactly as linked.
+      skills_dir="$target"
+      for name in $(grep -ohE '\*\*[a-z][a-z0-9-]+\*\*' "$skills_dir/$skill/SKILL.md" "$skills_dir/$skill"/*.md "$skills_dir/$skill"/playbooks/*.md 2>/dev/null | tr -d '*' | sort -u); do
+        [ -f "$skills_dir/$name/SKILL.md" ] || [ -f "$skills_dir/principle-$name/SKILL.md" ] || {
+          echo "$skill in $target: $name does not resolve"
+          return 1
+        }
+      done
+    done
+  done
+  # worker.md, which every kickoff reads, is reachable through the tstack link.
+  [ -f "$HOME/.agents/skills/tstack/worker.md" ]
+  [ -f "$HOME/.claude/skills/tstack/worker.md" ]
+}

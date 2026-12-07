@@ -1,6 +1,6 @@
 ---
 name: spec-to-build
-description: Build one or more finished specs in a fresh session, with no plan. A parent coordinates one owner per unblocked unit in its own worktree; each unit is verified, cleaned, reviewed locally, then opened as a PR and handed to pr-steward. Never merges. Type /spec-to-build #12 #15, or a spec path or link.
+description: Build one or more finished specs in a fresh session, with no plan. A parent coordinates one owner per unblocked unit in its own worktree; each unit is verified, cleaned, reviewed locally, then opened as a PR and handed to pr-steward. Never merges. Type /spec-to-build with issue numbers, spec paths or links.
 disable-model-invocation: true
 ---
 

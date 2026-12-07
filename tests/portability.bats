@@ -55,3 +55,12 @@ setup() {
 @test "portability: autopilot-full can only be started by the user" {
   grep -qx 'disable-model-invocation: true' skills/autopilot-full/SKILL.md
 }
+
+@test "portability: frontmatter values hold no YAML comment marker" {
+  for f in skills/*/SKILL.md; do
+    if awk '/^---$/ { n++; next } n == 1' "$f" | grep -E '^[a-z-]+: [^"'"'"'].* #'; then
+      echo "$f: ' #' starts a YAML comment and cuts the value"
+      return 1
+    fi
+  done
+}
