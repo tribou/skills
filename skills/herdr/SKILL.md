@@ -1,6 +1,7 @@
 ---
 name: herdr
-description: "Control Herdr, a terminal multiplexer for coding agents. Use only when the user explicitly mentions Herdr or asks to use Herdr to inspect or control panes, tabs, workspaces, commands, or another agent. Do not use merely because a task could benefit from a background terminal, delegation, or parallel work. Requires HERDR_ENV=1."
+description: "Control Herdr, a terminal multiplexer for coding agents. Use only when the user explicitly mentions Herdr or asks to use Herdr to inspect or control panes, tabs, workspaces, commands, or another agent, or when a tstack workflow skill (spec-to-build, autopilot-full) names herdr. Do not use merely because a task could benefit from a background terminal, delegation, or parallel work. Requires HERDR_ENV=1."
+disable-model-invocation: true
 ---
 
 # Herdr
@@ -106,7 +107,17 @@ Both installations must support machine API forwarding, and the remote server mu
 
 ## Start and coordinate an agent
 
-Default to a sibling pane in the current tab and the current working directory. Do not create a workspace, tab, worktree, or different cwd unless the user explicitly requests that topology or location.
+Default to a sibling pane in the current tab and the current working directory. Do not create a workspace, tab, worktree, or different cwd unless the user explicitly requests that topology or location, or a tstack workflow asks for it (see below).
+
+### Called by a tstack workflow
+
+spec-to-build and autopilot-full may use herdr without the user naming it, whenever `HERDR_ENV=1`. They may:
+
+- Create a new named tab in the current workspace for each phase owner or loop pane, with the tab named after the unit (for example `feat-12-phase-2`), the cwd set to that owner's worktree, and focus left in the calling pane: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <worktree> --label <unit> --no-focus`, then read `.result.root_pane`. Check `herdr tab` for the current flags first.
+- Start an agent in that tab's root pane with the same kind as the parent agent, named after the unit.
+- Close the tabs they created once the owner's work has landed or been handed over. Never close a tab they didn't create.
+
+An owner blocked at an approval or question dialog is waiting on the user. The workflow records it as an ask item and surfaces it; it never answers the dialog itself.
 
 Honor a direction requested by the user. Otherwise inspect the caller pane:
 
@@ -128,7 +139,7 @@ An available shell pane must be at its interactive prompt, with the shell itself
 herdr agent start reviewer --kind codex --pane <returned-pane-id>
 ```
 
-Use the kind requested by the user. Run `herdr agent` to inspect the installed kind list and options. Pass native agent arguments only after `--`:
+Use the kind requested by the user, or for a tstack workflow the same kind as the parent agent. Run `herdr agent` to inspect the installed kind list and options. Pass native agent arguments only after `--`:
 
 ```bash
 herdr agent start reviewer --kind codex --pane <returned-pane-id> -- <agent-args...>

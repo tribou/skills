@@ -79,4 +79,4 @@ Where each imported skill and reference came from, so it can be diffed against u
 | humanizer | `vendor/reference/humanizer` | blader/humanizer | `SKILL.md` | `a32f24407364c74c812b43c15926d638bee1e072` | MIT |
 | deslop | `vendor/reference/cursor-team-kit/deslop` | cursor/plugins | `cursor-team-kit/skills/deslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | code-review plugin | `vendor/reference/anthropic-code-review` | anthropics/claude-plugins-official | `plugins/code-review` | `669039194fe272fe458c3c112cb6441b6dcc25a2` | Apache-2.0 |
-| herdr | `vendor/herdr/herdr` | herdrdev/herdr | `skills/herdr` | `fc0f99a5c54e40e60270c4f91c20ebaef03bb924` | Apache-2.0 (no upstream NOTICE file) |
+| herdr | `skills/herdr` | herdrdev/herdr | `skills/herdr` | `fc0f99a5c54e40e60270c4f91c20ebaef03bb924` | Apache-2.0 (no upstream NOTICE file) |
