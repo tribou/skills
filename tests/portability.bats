@@ -65,3 +65,33 @@ setup() {
     fi
   done
 }
+
+# Bold lowercase names that match a skill folder are skill references by convention.
+names_other_skill() {
+  local dir="$1" me n
+  me="$(basename "$dir")"
+  for n in $(grep -ohE '\*\*[a-z][a-z0-9-]+\*\*' "$dir"/*.md "$dir"/*/*.md 2>/dev/null | tr -d '*' | sort -u); do
+    [ "$n" = "$me" ] && continue
+    if [ -d "skills/$n" ] || [ -d "skills/principle-$n" ] || [ -d ".agents/skills/$n" ]; then return 0; fi
+  done
+  return 1
+}
+
+@test "portability: every skill that names another skill says how to read it by path" {
+  missing=""
+  for f in skills/*/SKILL.md; do
+    names_other_skill "$(dirname "$f")" || continue
+    grep -qF '<skills>/' "$f" &&
+      grep -qE '`<skills>` is the folder that holds|harness-map explains `<skills>`' "$f" ||
+      missing+="$f"$'\n'
+  done
+  echo "$missing"
+  [ -z "$missing" ]
+}
+
+@test "portability: no skill builds a skill path with .." {
+  # harness-map's own rule quotes the forbidden form after "Never write".
+  run bash -c "grep -rnE '<(skills|base)>/\.\.|\.\./[^ )\`]*SKILL\.md' skills/ --include='*.md' | grep -v 'Never write'"
+  echo "$output"
+  [ "$status" -eq 1 ]
+}
