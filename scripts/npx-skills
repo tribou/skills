@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run `npx skills` in this repo with the lock file in place, then move it aside.
+#
+# npx skills skips any .agents/skills copy that the source repo's
+# skills-lock.json lists, so `npx skills add tribou/skills` would not
+# re-export them. The lock is kept as third-party-skills.lock.json and only
+# named skills-lock.json while npx skills runs.
+#   scripts/npx-skills add github/awesome-copilot --skill security-review -y
+#   scripts/npx-skills update -p -y
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mv third-party-skills.lock.json skills-lock.json
+made_claude_dir=
+if [ ! -e .claude ]; then
+  # npx skills links Claude Code copies into .claude/skills; this repo keeps none.
+  mkdir -p .claude/skills
+  made_claude_dir=1
+fi
+cleanup() {
+  mv skills-lock.json third-party-skills.lock.json
+  [ -z "$made_claude_dir" ] || rm -rf .claude
+}
+trap cleanup EXIT
+npx --yes skills@latest "$@"

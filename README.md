@@ -1,1 +1,28 @@
 # skills
+
+tstack: personal agent skills that work the same in Claude Code and opencode, with no plugins.
+
+## Install
+
+Link every skill into `~/.agents/skills/` and `~/.claude/skills/`:
+
+```sh
+./install.sh
+```
+
+It never touches a path it didn't create. Anything already at a target path is skipped and listed for you to remove by hand. Running it again changes nothing.
+
+Or copy the skills into a project with `npx skills add tribou/skills`.
+
+## Use
+
+Every skill except `tstack` loads only when you type it. The ones you start:
+
+- `tstack: <task>` matches the task to a playbook and names the skills each step uses.
+- `/brainstorm-to-spec` turns an idea into a spec, saved after every answer.
+- `/spec-to-build <spec>` builds specs in a fresh session, with no plan, and opens PRs after local review.
+- `/pr-steward` (or `/babysit`) follows a PR through conflicts, threads and CI to its ready check.
+- `/autopilot-full <spec>` builds and merges. It is the only skill that merges.
+- `/pause-safely` and `/session-pickup` stop and resume a long run.
+
+`CLAUDE.md` describes the layout and the rules for changing it. `PROVENANCE.md` lists where each imported skill came from.
