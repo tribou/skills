@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Requesting code review
 
-Modeled on Anthropic's code-review plugin (anthropics/claude-plugins-official `plugins/code-review`, Apache-2.0; `LICENSE` in this folder). It runs the same way in Claude Code and opencode, and never calls a harness's built-in review command.
+Modeled on Anthropic's code-review plugin (anthropics/claude-plugins-official `plugins/code-review`, Apache-2.0; `LICENSE` in this folder). This file is a rewrite, not the plugin's text; its "Not findings" list is adapted from the plugin's false-positive list. It runs the same way in Claude Code and opencode, and never calls a harness's built-in review command.
 
 Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it. harness-map maps every other action to your harness. Models come from **tstack-models** (requesting-code-review reviewers and requesting-code-review checker rows).
 

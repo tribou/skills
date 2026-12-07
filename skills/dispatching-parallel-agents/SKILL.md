@@ -93,7 +93,7 @@ When agents return:
 - Run full test suite
 - Integrate all changes
 
-These reporting rules come from pstack's swarm skill, which tstack doesn't import.
+These reporting rules come from pstack's swarm skill (MIT, license in `PSTACK-LICENSE` beside this file), which tstack doesn't import.
 
 ## Agent Prompt Structure
 

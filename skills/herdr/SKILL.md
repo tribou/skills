@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Herdr
 
+Modified from herdrdev/herdr's `skills/herdr` (Apache-2.0; `LICENSE` in this folder). Changed for tstack: the description and safety rules let tstack workflow skills call herdr and open named tabs without the user naming herdr.
+
 Herdr organizes terminals into workspaces, tabs, and panes, recognizes coding agents running inside panes, and exposes the current session through the `herdr` CLI.
 
 Before issuing any control command, verify that this agent is running inside a Herdr-managed pane:
