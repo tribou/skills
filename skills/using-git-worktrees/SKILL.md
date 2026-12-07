@@ -1,9 +1,12 @@
 ---
 name: using-git-worktrees
-description: Use when starting feature work that needs isolation from current workspace or before executing implementation plans. Ensures an isolated workspace exists via native tools or git worktree fallback
+description: Use when starting feature work that needs isolation from the current workspace, or before a build. Ensures an isolated workspace exists through the harness's own worktree tool or a git worktree fallback
+disable-model-invocation: true
 ---
 
 # Using Git Worktrees
+
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
 ## Overview
 
@@ -38,7 +41,7 @@ Report with branch state:
 
 **If `GIT_DIR == GIT_COMMON` (or in a submodule):** You are in a normal repo checkout.
 
-Has the user already indicated their worktree preference in your instructions? If not, ask for consent before creating a worktree:
+Has the user already indicated their worktree preference in your instructions? If not, ask for consent before creating a worktree. In an unattended run (the unattended rule in the **repo-conventions** skill), don't ask: create the worktree.
 
 > "Would you like me to set up an isolated worktree? It protects your current branch from changes."
 
@@ -118,6 +121,16 @@ if [ -f pyproject.toml ]; then poetry install; fi
 if [ -f go.mod ]; then go mod download; fi
 ```
 
+### Per-user verification skill
+
+If the **repo-conventions** profile has `verify_location: per-user`, link the stored skill into the new worktree, so the build can run it:
+
+```bash
+ln -s "$HOME/.local/share/tstack/verify/<key>/verify-<app>" .claude/skills/verify-<app>
+```
+
+The main checkout already lists `.claude/skills/verify-<app>` in `.git/info/exclude`, which every worktree shares.
+
 ## Step 3: Verify Clean Baseline
 
 Run tests to ensure workspace starts clean:
@@ -127,7 +140,7 @@ Run tests to ensure workspace starts clean:
 npm test / cargo test / pytest / go test ./...
 ```
 
-**If tests fail:** Report failures, ask whether to proceed or investigate.
+**If tests fail:** Report failures, ask whether to proceed or investigate. In an unattended run, record the failures as a problem the base already has, in one line, and proceed.
 
 **If tests pass:** Report ready.
 
