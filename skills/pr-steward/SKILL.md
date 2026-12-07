@@ -54,7 +54,7 @@ Report each item as passed or failed, with its evidence. This report is also the
 
 1. CI is green at the current head (give the SHA).
 2. The branch is up to date with its base, with no conflicts, and re-verified after the last update.
-3. The local review passed at this patch. After small fixes, one verifier subagent checks the new head against the fixes. A full **code-review** runs again only for new behavior or a large new diff.
+3. The local review passed at this patch. After small fixes, one verifier subagent checks the new head against the fixes. A full **requesting-code-review** runs again only for new behavior or a large new diff.
 4. Every thread is resolved or listed as an ask item.
 5. The proof (screenshots or recordings) is attached to the PR.
 

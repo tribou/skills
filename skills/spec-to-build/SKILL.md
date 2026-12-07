@@ -29,7 +29,7 @@ The parent coordinates and never writes product code.
 - Judge each owner by what it did (commits, pushes, PR updates, ask items), never by its status text. Probe an owner that shows nothing new for 30 minutes past its expected run time. An owner that errors or can't start is replaced at once with a fresh one, given the brief, the branch and the stuck owner's last report.
 - When the repo's verify-\<app\> skill says two instances can't run side by side (shared ports, data folders or build output), owners take turns running live verification. The parent hands out the turn.
 
-**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after step 7. The parent then runs steps 6, 8 and 9 itself: it starts the **code-review** reviewers and checkers as its own subagents on the owner's branch, opens the PR, and runs **pr-steward**. A subagent can't start subagents in Claude Code, so this keeps review separate. In both cases the agent that writes the code never reviews it.
+**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after step 7. The parent then runs steps 6, 8 and 9 itself: it starts the **requesting-code-review** reviewers and checkers as its own subagents on the owner's branch, opens the PR, and runs **pr-steward**. A subagent can't start subagents in Claude Code, so this keeps review separate. In both cases the agent that writes the code never reviews it.
 
 Every owner gets the kickoff in `owner-kickoff.md` in this folder, filled in. Its first line is `Read <skills>/tstack/worker.md before anything else.`
 
@@ -49,7 +49,7 @@ The owner does every one of these, in order, however small the diff. `owner-kick
    - **An out-of-date step** (the spec changed the surface it drives): adapt the step for this run, drive the real surface, record the proof, and add an ask item naming the drift for the next maintain-verification-skill pass. Leave verify-\<app\> unchanged.
    - A failing step on a surface the spec didn't touch is a bug, not drift.
 5. **Clean** with **deslop**, then **no-comments**.
-6. **Review locally** with **code-review**. Fix what it confirms, then re-verify. Plausible findings become ask items.
+6. **Review locally** with **requesting-code-review**. Fix what it confirms, then re-verify. Plausible findings become ask items.
 7. **Push** after each finished unit of work, so a replacement can pick up from the branch.
 8. **Open the PR** only after local review passes. Write the title, body and commit messages through **technical-writing**. Use the repo's PR template when it has one. Open it ready or draft as the profile's `pr_open_as` says, link the spec (`Closes #N` for an issue), attach the proof, and put ask items where the profile's `ask_items` says.
 9. **Hand the PR to pr-steward** in loop mode. The owner ends with pr-steward's ready report, item by item.

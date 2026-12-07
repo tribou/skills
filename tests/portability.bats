@@ -14,7 +14,7 @@ setup() {
 }
 
 @test "portability: no skill names a dropped skill" {
-  run grep -rnwE 'writing-plans|subagent-driven-development|executing-plans|requesting-code-review|issue-to-plan|plan-to-implementation' skills/
+  run grep -rnwE 'writing-plans|subagent-driven-development|executing-plans|issue-to-plan|plan-to-implementation' skills/
   echo "$output"
   [ "$status" -eq 1 ]
 }

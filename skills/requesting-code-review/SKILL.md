@@ -1,14 +1,14 @@
 ---
-name: code-review
+name: requesting-code-review
 description: Local, portable review of a diff before its PR opens. A bugs reviewer and a repo-rules reviewer run in parallel, every finding needs a failure scenario and proof, and a separate agent checks each one. Read by path from spec-to-build and the tstack playbooks.
 disable-model-invocation: true
 ---
 
-# Code review
+# Requesting code review
 
-Modeled on Anthropic's code-review plugin (anthropics/claude-plugins-official `plugins/code-review`, Apache-2.0; `LICENSE` in this folder). It runs the same way in Claude Code and opencode, and never calls a harness's built-in review command. In Claude Code, a built-in `/code-review` exists, so callers read this skill by path.
+Modeled on Anthropic's code-review plugin (anthropics/claude-plugins-official `plugins/code-review`, Apache-2.0; `LICENSE` in this folder). It runs the same way in Claude Code and opencode, and never calls a harness's built-in review command.
 
-Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it. harness-map maps every other action to your harness. Models come from **tstack-models** (code-review reviewers and code-review checker rows).
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it. harness-map maps every other action to your harness. Models come from **tstack-models** (requesting-code-review reviewers and requesting-code-review checker rows).
 
 ## Input
 

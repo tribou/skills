@@ -10,7 +10,7 @@ setup() {
 # Bold lowercase names in these files are skill references by convention.
 workflow_files() {
   find skills/tstack skills/brainstorm-to-spec skills/spec-to-build skills/pr-steward \
-    skills/autopilot-full skills/code-review skills/pause-safely skills/session-pickup \
+    skills/autopilot-full skills/requesting-code-review skills/pause-safely skills/session-pickup \
     skills/worktree-cleanup skills/deslop -name '*.md' 2>/dev/null
 }
 

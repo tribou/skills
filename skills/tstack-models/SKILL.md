@@ -1,6 +1,6 @@
 ---
 name: tstack-models
-description: The one shared file that names the model for each tstack role (arena runners, reviewers, workers). Read by path from arena, interrogate, code-review and dispatching-parallel-agents.
+description: The one shared file that names the model for each tstack role (arena runners, reviewers, workers). Read by path from arena, interrogate, requesting-code-review and dispatching-parallel-agents.
 disable-model-invocation: true
 ---
 
@@ -21,8 +21,8 @@ In Claude Code, roles run Claude models only. Never start another vendor's comma
 | arena runners | `fable high`, `opus high`, `sonnet high` | parent, one seat per runner |
 | arena cross-judge | the first of `sonnet high`, `opus high`, `fable high` whose model differs from the parent's | parent |
 | interrogate reviewers | `fable high`, `opus high`, `sonnet high` | parent, one seat per reviewer |
-| code-review reviewers | `opus high` | parent |
-| code-review checker | `sonnet high` | parent |
+| requesting-code-review reviewers | `opus high` | parent |
+| requesting-code-review checker | `sonnet high` | parent |
 | parallel workers | `opus high` | parent |
 
 Rules for every row:

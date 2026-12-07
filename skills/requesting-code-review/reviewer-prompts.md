@@ -1,6 +1,6 @@
 # Reviewer prompts
 
-Fill in the bracketed paths. `[SKILLS]` is the folder that holds the `code-review` folder. Each prompt goes to a fresh subagent with no other context. Its first line is the worker.md line every tstack kickoff starts with (**subagent-rules**).
+Fill in the bracketed paths. `[SKILLS]` is the folder that holds the `requesting-code-review` folder. Each prompt goes to a fresh subagent with no other context. Its first line is the worker.md line every tstack kickoff starts with (**subagent-rules**).
 
 ## Bugs reviewer
 
