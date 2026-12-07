@@ -83,14 +83,14 @@ See `condition-based-waiting-example.ts` in this directory for complete implemen
 
 ## Common Mistakes
 
-**❌ Polling too fast:** `setTimeout(check, 1)` - wastes CPU
-**✅ Fix:** Poll every 10ms
+**Bad: Polling too fast:** `setTimeout(check, 1)`. Wastes CPU
+**Good: Fix:** Poll every 10ms
 
-**❌ No timeout:** Loop forever if condition never met
-**✅ Fix:** Always include timeout with clear error
+**Bad: No timeout:** Loop forever if condition never met
+**Good: Fix:** Always include timeout with clear error
 
-**❌ Stale data:** Cache state before loop
-**✅ Fix:** Call getter inside loop for fresh data
+**Bad: Stale data:** Cache state before loop
+**Good: Fix:** Call getter inside loop for fresh data
 
 ## When Arbitrary Timeout IS Correct
 
