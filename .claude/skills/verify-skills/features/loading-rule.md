@@ -16,6 +16,6 @@ Every skill except tstack has `disable-model-invocation: true`, so the model nev
 
 ## Gotchas
 
-- The bats test `portability: every skill except tstack ...` checks the frontmatter. This drive checks what the harness actually shows the model.
+- The bats test `portability: every installed skill except tstack ...` checks the frontmatter. This drive checks what the harness actually shows the model.
 - Skills you added on claude.ai (shown as `anthropic-skills:<name>`) sync from your account into any HOME, and launch can't turn them off. They don't count.
 - Haiku leaves tstack out of a plain "skills you could start" list, because its description limits it to prompts that say tstack. The prompt above asks for every visible description.

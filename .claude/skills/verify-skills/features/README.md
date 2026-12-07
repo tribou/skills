@@ -17,3 +17,4 @@ The maintained list of what a user does with tstack, and how to prove each one i
 | The `tstack:` router picks a playbook | [router.md](router.md) |
 | A skill reads another skill by path | [leaf-reading.md](leaf-reading.md) |
 | Only tstack loads without being typed | [loading-rule.md](loading-rule.md) |
+| `/tstack-help` answers without starting work | [help.md](help.md) |

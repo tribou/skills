@@ -60,7 +60,7 @@ It removes the sandbox, including the login link (never the file it points to). 
 
 - **opencode:** install the same way and drive with `HOME=$S opencode run "<prompt>"`, which needs an opencode login inside the sandbox. Not covered on this machine yet; issue #1 has manual steps.
 - **`npx skills add tribou/skills`:** covered by `tests/npx_skills.bats`.
-- **The bats suite** (`npx --yes bats tests/`) covers file layout, the loading rule and script behavior. This skill covers what only a model run shows.
+- **The bats suite** (`npx --yes bats tests/`) covers file layout, the frontmatter half of the loading rule (not the leaf line) and script behavior. This skill covers what only a model run shows.
 
 ## Features
 
