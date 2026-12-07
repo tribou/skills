@@ -26,4 +26,8 @@ Every skill except `tstack` loads only when you type it. The ones you start:
 - `/pause-safely` and `/session-pickup` stop and resume a long run.
 - `/tstack-help <question>` answers questions about tstack and hands back a prompt to send. Start here when you forget what a skill does.
 
+## License
+
+MIT (`LICENSE`), for everything in this repo that has no `LICENSE` of its own. Imported and adapted skills keep their upstream license in their folder; `PROVENANCE.md` lists each source.
+
 `CLAUDE.md` describes the layout and the rules for changing it. `PROVENANCE.md` lists where each imported skill came from.
