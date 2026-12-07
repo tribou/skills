@@ -1,12 +1,4 @@
 {
-  "skills": {
-    "security-review": {
-      "commit": "43a11657b19afaa96568f4736a14f80583b8f583",
-      "computedHash": "17a664332a57b2f83c08906e5d8eeb07da112b77466e7e7fca782bfd4e713695",
-      "skillPath": "skills/security-review/SKILL.md",
-      "source": "github/awesome-copilot",
-      "sourceType": "github"
-    }
-  },
+  "skills": {},
   "version": 2
 }
