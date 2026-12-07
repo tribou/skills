@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Remove a sandbox made by launch. The evidence folder stays.
+# Usage: cleanup <sandbox>
+set -euo pipefail
+sandbox="${1:?usage: cleanup <sandbox>}"
+[ -f "$sandbox/.verify-skills-sandbox" ] || { echo "refusing: $sandbox was not made by launch" >&2; exit 2; }
+evidence="$(cat "$sandbox/.evidence")"
+rm -rf -- "$sandbox"
+echo "removed $sandbox; evidence kept in $evidence"
