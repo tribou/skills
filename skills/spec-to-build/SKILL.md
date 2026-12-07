@@ -29,7 +29,7 @@ The parent coordinates and never writes product code.
 - Judge each owner by what it did (commits, pushes, PR updates, ask items), never by its status text. Probe an owner that shows nothing new for 30 minutes past its expected run time. An owner that errors or can't start is replaced at once with a fresh one, given the brief, the branch and the stuck owner's last report.
 - When the repo's verify-\<app\> skill says two instances can't run side by side (shared ports, data folders or build output), owners take turns running live verification. The parent hands out the turn.
 
-**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after step 5, with its work committed but not pushed. The parent then runs steps 6 to 9 itself: it starts the **requesting-code-review** reviewers and checkers as its own subagents on the owner's worktree, sends confirmed findings to a fresh agent to fix, then pushes, opens the PR and runs **pr-steward**. A subagent can't start subagents in Claude Code, so this keeps review separate. In both cases the agent that writes the code never reviews it.
+**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after deslop in step 5, with its work committed but not pushed. A subagent can't start subagents in Claude Code, so the parent runs the rest from the owner's worktree: **no-comments** (which starts its own subagent), the **requesting-code-review** reviewers and checkers, a fresh agent to fix what they confirm, then the push, the PR and **pr-steward**. In both cases the agent that writes the code never reviews it.
 
 Every owner gets the kickoff in `owner-kickoff.md` in this folder, filled in. Its first line is `Read <skills>/tstack/worker.md before anything else.`
 
@@ -37,7 +37,7 @@ Review findings go back to the same owner when it runs in a herdr tab, because i
 
 ## 3. Per unit
 
-The owner does every one of these, in order, however small the diff. `owner-kickoff.md` carries them to the owner. A skipped step is a failed unit, not a saving. In the subagent fallback, the owner stops after step 5 and the parent runs steps 6 to 9 (section 2).
+The owner does every one of these, in order, however small the diff. `owner-kickoff.md` carries them to the owner. A skipped step is a failed unit, not a saving. In the subagent fallback, the owner stops after deslop and the parent runs the rest (section 2).
 
 1. **Claim** the issue when the profile's `claim_issue` is true: assign yourself and comment that work started.
 2. **Design** with **architect**. Run **interrogate** only when the design is contested.
@@ -48,7 +48,7 @@ The owner does every one of these, in order, however small the diff. `owner-kick
    - **No verify-\<app\> yet:** verify on the real surface without it, and add an ask item reminding the user to create one, unless the profile's `verify` is `never`.
    - **An out-of-date step** (the spec changed the surface it drives): adapt the step for this run, drive the real surface, record the proof, and add an ask item naming the drift for the next maintain-verification-skill pass. Leave verify-\<app\> unchanged.
    - A failing step on a surface the spec didn't touch is a bug, not drift.
-5. **Clean** with **deslop**, then **no-comments**.
+5. **Clean** with **deslop**, then **no-comments**. Run each pass over `git diff <base>...HEAD` and show it: print the diff, then say what the pass changed, or why each changed hunk needed nothing. A pass claimed without reading the diff counts as skipped.
 6. **Review locally** with **requesting-code-review**. Fix what it confirms, then re-verify. Plausible findings become ask items.
 7. **Push** after each finished unit of work, so a replacement can pick up from the branch.
 8. **Open the PR** only after local review passes. Write the title, body and commit messages through **technical-writing**. Use the repo's PR template when it has one. Open it ready or draft as the profile's `pr_open_as` says, link the spec (`Closes #N` for an issue), attach the proof, and put ask items where the profile's `ask_items` says.

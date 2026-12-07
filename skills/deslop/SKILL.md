@@ -30,4 +30,4 @@ Comments are not this skill's job. When the diff adds comments, run **no-comment
 - Make small, focused edits, not rewrites.
 - Run the repo's tests and type checks after the pass. If one fails, undo the edit that broke it.
 - Read the **repo-conventions** profile first when a repo rule might want the code that looks like slop (for example a required error wrapper). The repo's rules win.
-- End with a summary of one to three sentences.
+- End with a summary of one to three sentences that names the files the diff touched and each edit you made, or, when you made none, why each changed hunk needed none.
