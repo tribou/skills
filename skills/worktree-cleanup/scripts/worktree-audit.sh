@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Read-only worktree prune audit. Classifies every git worktree by size, merge
-# state, uncommitted work, remote/PR state, and the most recent chat that
-# operated in it. Emits a table sorted by size with a suggested bucket. Never
-# deletes anything; deletion stays a human-gated step in the playbook.
+# state, uncommitted work, remote/PR state, whether a process runs in it, and
+# the most recent Claude Code or opencode session that worked in it. Emits a
+# table sorted by size with a suggested bucket. Never deletes anything;
+# deletion stays a gated step in the worktree-cleanup skill. Linux and macOS.
 #
 # Usage: worktree-audit.sh [-b|--base <ref>] [repo-path]
 #   repo-path defaults to the current repo.
@@ -56,26 +57,43 @@ else
 fi
 
 # PR state by branch, fetched once as [{number, state, head}] with a lowercase
-# state. Origin when its CLI can read this repo's PRs, otherwise gh. Empty when
-# neither can.
+# state. Empty when gh can't read this repo's PRs.
 prs=$(mktemp)
-if command -v origin >/dev/null 2>&1 \
-	&& raw=$(origin pr list --author "@me" --state all --limit 1000 \
-		--json number,status,headRef 2>/dev/null); then
-	printf '%s' "$raw" | jq '[.[] | {number, state: .status, head: .headRef}]' > "$prs" 2>/dev/null
-elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
+if raw=$(gh pr list --author "@me" --state all --limit 1000 \
 	--json number,state,headRefName 2>/dev/null); then
 	printf '%s' "$raw" | jq '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]' > "$prs" 2>/dev/null
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
-# Transcripts dir: ~/.cursor/projects/<slugified-repo-path>/agent-transcripts.
-slug=$(printf '%s' "$main_wt" | sed 's#^/##; s#/#-#g')
-transcripts="$HOME/.cursor/projects/$slug/agent-transcripts"
+# Claude Code keeps transcripts in ~/.claude/projects/<path with / and . as ->/.
+# A session started in the main checkout that works in a worktree names the
+# worktree path in its transcript; one started in the worktree has its own dir.
+cc_dir() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's#[/.]#-#g')"; }
+transcripts=$(cc_dir "$main_wt")
+# opencode keeps sessions in a SQLite database with each session's directory.
+oc_db="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/opencode.db"
 now=$(date +%s)
 
+# Newest mtime (epoch seconds) of the files given on stdin, or nothing.
+newest_mtime() { xargs stat "${stat_fmt[@]}" 2>/dev/null | sort -rn | head -1 | awk '{print $1}'; }
+
+# Yes when any process has its working directory inside the worktree.
+in_use() {
+	if [ -d /proc ]; then
+		for c in /proc/[0-9]*/cwd; do
+			t=$(readlink "$c" 2>/dev/null) || continue
+			case "$t" in "$1" | "$1"/*) echo yes; return ;; esac
+		done
+	elif command -v lsof >/dev/null 2>&1; then
+		lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | while read -r t; do
+			case "$t" in "$1" | "$1"/*) echo yes; break ;; esac
+		done | grep -q yes && { echo yes; return; }
+	fi
+	echo no
+}
+
 echo "# base: $base"
-printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tLAST_CHAT\tBUCKET\tWORKTREE\n"
+printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tIN_USE\tLAST_CHAT\tBUCKET\tWORKTREE\n"
 
 git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt; do
 	[ "$wt" = "$main_wt" ] && continue
@@ -108,18 +126,30 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
 		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' "$prs" 2>/dev/null | head -1)
 	[ -z "$pr" ] && pr="-"
 
-	# Most recent chat whose transcript operated in this worktree. Match path
-	# followed by "/" or a quote so glint-482 does not match glint-482-r37.
+	# Most recent session that worked in this worktree. Match the path followed
+	# by "/" or a quote so glint-482 does not match glint-482-r37.
 	last="-"; last_ts=0
-	if [ -d "$transcripts" ]; then
-		f=$(rg -l -e "${wt}/" -e "${wt}\"" "$transcripts" 2>/dev/null \
-			| xargs stat "${stat_fmt[@]}" 2>/dev/null | sort -rn | head -1)
-		if [ -n "$f" ]; then last_ts=$(echo "$f" | awk '{print $1}')
-			last=$(fmt_day "$last_ts" 2>/dev/null); fi
+	cands=""
+	if [ -d "$transcripts" ] && command -v grep >/dev/null; then
+		t=$(grep -rlF -e "${wt}/" -e "${wt}\"" "$transcripts" --include='*.jsonl' 2>/dev/null | newest_mtime)
+		cands="$cands ${t:-0}"
 	fi
+	own=$(cc_dir "$wt")
+	if [ -d "$own" ]; then
+		t=$(find "$own" -name '*.jsonl' 2>/dev/null | newest_mtime)
+		cands="$cands ${t:-0}"
+	fi
+	if [ -f "$oc_db" ] && command -v sqlite3 >/dev/null 2>&1; then
+		esc=$(printf '%s' "$wt" | sed "s/'/''/g")
+		t=$(sqlite3 -readonly "$oc_db" "select max(time_updated)/1000 from session where directory = '$esc' or directory like '$esc/%'" 2>/dev/null)
+		cands="$cands ${t:-0}"
+	fi
+	for t in $cands; do [ "$t" -gt "$last_ts" ] 2>/dev/null && last_ts=$t; done
+	[ "$last_ts" -gt 0 ] && last=$(fmt_day "$last_ts" 2>/dev/null)
+	use=$(in_use "$wt")
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
 
-	case "$dirty" in wip:*) bucket=hold-wip ;; *)
+	case "$dirty$use" in wip:*) bucket=hold-wip ;; *yes) bucket=hold-in-use ;; *)
 		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
 			if [ "$recent" = yes ]; then bucket=verify-recent-chat
 			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
@@ -127,8 +157,8 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
 		esac ;;
 	esac
 
-	printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
-		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$last" "$bucket" "$wt"
+	printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
+		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$use" "$last" "$bucket" "$wt"
 done | sort -t$'\t' -k1,1 -rh
 
 rm -f "$prs"
