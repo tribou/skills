@@ -1,9 +1,12 @@
 ---
 name: dispatching-parallel-agents
 description: Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies
+disable-model-invocation: true
 ---
 
 # Dispatching Parallel Agents
+
+Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
 ## Overview
 
@@ -12,6 +15,8 @@ You delegate tasks to specialized agents with isolated context. By precisely cra
 When you have multiple unrelated failures (different test files, different subsystems, different bugs), investigating them sequentially wastes time. Each investigation is independent and can happen in parallel.
 
 **Core principle:** Dispatch one agent per independent problem domain. Let them work concurrently.
+
+Before dispatching, read the **subagent-rules** skill and take the worker model from the `parallel workers` row of the **tstack-models** skill. harness-map says how your harness starts several subagents at once.
 
 ## When to Use
 
@@ -57,11 +62,14 @@ Each domain is independent: fixing tool approval doesn't affect abort tests.
 
 ### 2. Create Focused Agent Tasks
 
+State the done condition up front, before any agent starts: the check that passes when the whole job is done, and what each agent must return.
+
 Each agent gets:
 - **Specific scope:** One test file or subsystem
 - **Clear goal:** Make these tests pass
 - **Constraints:** Don't change other code
-- **Expected output:** Summary of what you found and fixed
+- **Its own checkout** when it writes code: a separate worktree, per the **separate-before-serializing-shared-state** principle skill
+- **Expected output:** a report that starts with `PASS`, `ISSUES` or `BLOCKED`, followed by its evidence: the commands it ran and their output, the commits or files it changed, and for `ISSUES` every issue it can prove, not only the first
 
 ### 3. Dispatch in Parallel
 
@@ -79,10 +87,13 @@ Multiple dispatch calls in one response = parallel execution. One per response =
 ### 4. Review and Integrate
 
 When agents return:
-- Read each summary
+- Read each report and check its evidence. A result missing its evidence gets one respawn of that agent with the same brief. After a second miss, record it as a gap.
+- A gap is not a pass. The job is done only when every slice has a `PASS` with evidence.
 - Verify fixes don't conflict
 - Run full test suite
 - Integrate all changes
+
+These reporting rules come from pstack's swarm skill, which tstack doesn't import.
 
 ## Agent Prompt Structure
 
