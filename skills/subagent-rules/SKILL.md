@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Subagent rules
 
-Adapted from the Subagents section of pstack's router skill. harness-map maps each action to the harness's tools, and tstack-models names the model for each role.
+Adapted from the Subagents section of pstack's router skill (MIT; `LICENSE` in this folder). harness-map maps each action to the harness's tools, and tstack-models names the model for each role.
 
 - **Every kickoff starts with worker.md.** The first line of every brief, for a subagent or a herdr tab, is `Read <skills>/tstack/worker.md before anything else.`, with `<skills>` written out as an absolute path. Then the goal, then the task.
 - **Fresh by default.** Give a fix round, a follow-up, a retry or the next queue item to a fresh subagent. Continue an existing one only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 tstack skills describe actions in plain words so one copy works in both harnesses. Read this once per session and map each action with the table for the harness you run in. If an action has no row, skip it, say so in one line, and go on. Never pass a field the tool schema rejects.
 
-Sources: pstack's `docs/harness/claude-code.md` (copy in `vendor/reference/pstack/docs/harness/` of the tstack repo), which maps Cursor names to Claude Code. Cursor names map the same way: `Task` is "start a subagent", `AskQuestion` is "ask a multiple-choice question", `readonly: true` is "a read-only explorer", the cloud environment option is "an isolated worktree", `resume` is "continue a subagent".
+Sources: adapted from pstack's `docs/harness/claude-code.md` (MIT; `LICENSE` in this folder) (copy in `vendor/reference/pstack/docs/harness/` of the tstack repo), which maps Cursor names to Claude Code. Cursor names map the same way: `Task` is "start a subagent", `AskQuestion` is "ask a multiple-choice question", `readonly: true` is "a read-only explorer", the cloud environment option is "an isolated worktree", `resume` is "continue a subagent".
 
 ## Reading another skill
 
