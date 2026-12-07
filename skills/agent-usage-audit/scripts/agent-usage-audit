@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 const SCHEMA = 1;
-const PREFERRED_STAGES = ["brainstorming-to-issue", "issue-to-plan", "plan-to-implementation"] as const;
+const PREFERRED_STAGES = ["brainstorm-to-spec", "spec-to-build"] as const;
 const STAGE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 type Stage = string;
 

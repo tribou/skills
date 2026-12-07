@@ -435,7 +435,7 @@ EOF
     },
     {
       "schema": 1,
-      "stage": "plan-to-implementation",
+      "stage": "spec-to-build",
       "harness": "claude-code",
       "session_id": "sess-implementation",
       "source": "builtin-claude-code",
@@ -465,7 +465,7 @@ EOF
   cat > "$rec" <<'EOF'
 {
   "schema": 1,
-  "stage": "issue-to-plan",
+  "stage": "brainstorm-to-spec",
   "harness": "claude-code",
   "session_id": "sess-plan",
   "source": "builtin-claude-code",
@@ -480,8 +480,8 @@ EOF
 
   run bun "$SCRIPT" merge --existing "$existing" --record "$rec"
   [ "$status" -eq 0 ]
-  [ "$(json_field records.0.stage)" = "issue-to-plan" ]
-  [ "$(json_field records.1.stage)" = "plan-to-implementation" ]
+  [ "$(json_field records.0.stage)" = "brainstorm-to-spec" ]
+  [ "$(json_field records.1.stage)" = "spec-to-build" ]
   [ "$(json_field records.2.stage)" = "alpha-check" ]
   [ "$(json_field records.3.stage)" = "zeta-check" ]
 }
