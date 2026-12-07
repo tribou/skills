@@ -6,6 +6,8 @@ repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 run="${1:-run}-$(date +%Y%m%d-%H%M%S)"
 sandbox="$(mktemp -d "${TMPDIR:-/tmp}/verify-skills.XXXXXX")"
 touch "$sandbox/.verify-skills-sandbox"
+# A failed launch prints no path, so nobody could clean up after it.
+trap 'rm -rf -- "$sandbox"' ERR
 echo "$run" > "$sandbox/.run-name"
 echo "$repo" > "$sandbox/.repo"
 HOME="$sandbox" "$repo/install.sh" > "$sandbox/install.log"
@@ -29,4 +31,5 @@ evidence="${VERIFY_EVIDENCE_DIR:-$HOME/.local/share/tstack/evidence/verify-skill
 mkdir -p "$evidence"
 cp "$sandbox/install.log" "$evidence/install.log"
 echo "$evidence" > "$sandbox/.evidence"
+trap - ERR
 echo "$sandbox"

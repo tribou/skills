@@ -4,6 +4,6 @@
 set -euo pipefail
 sandbox="${1:?usage: cleanup <sandbox>}"
 [ -f "$sandbox/.verify-skills-sandbox" ] || { echo "refusing: $sandbox was not made by launch" >&2; exit 2; }
-evidence="$(cat "$sandbox/.evidence")"
+evidence="$(cat "$sandbox/.evidence" 2>/dev/null || echo "none (launch did not finish)")"
 rm -rf -- "$sandbox"
 echo "removed $sandbox; evidence kept in $evidence"
