@@ -7,6 +7,7 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 - `skills/<name>/SKILL.md`: skills tstack owns or has adapted. The install links every folder here. Principles keep the `principle-` prefix.
 - `vendor/<source>/<name>/`: upstream skills imported verbatim and not yet adapted. Nothing here is installed, and `npx skills` does not look here. A skill moves to `skills/` (with `git mv`) in the commit that adapts it.
 - `vendor/reference/`: upstream material kept only to read, such as pstack playbooks. It is never installed.
+- `.claude/skills/verify-skills/`: this repo's own verify skill, which proves a skill change in a throwaway `HOME` (see its SKILL.md). It is not installed, and `metadata.internal: true` keeps `npx skills` from exporting it. It changes only in its own PR, reviewed by the user.
 - `.agents/skills/<name>/`: third-party skills used unchanged, managed by `npx skills`. Add or update one with `scripts/npx-skills add <source> --skill <name> -y`, never with bare `npx skills`, so the lock stays in `third-party-skills.lock.json` and `npx skills add tribou/skills` keeps re-exporting the copy. A skill moves to `vendor/` and then `skills/` only once tstack needs to edit it.
 
 ## Provenance and licenses
@@ -40,4 +41,5 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 ## Tests
 
 - `npx --yes bats tests/` runs everything. It needs `bun` (agent-usage-audit) and `jq`.
+- To prove a change the way a user meets it, run `.claude/skills/verify-skills/` (launch, doctor, drive, cleanup).
 - `./install.sh` links every skill into `~/.agents/skills/` and `~/.claude/skills/`. Try it against a throwaway home: `HOME=$(mktemp -d) ./install.sh`.

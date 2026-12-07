@@ -10,15 +10,16 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mv third-party-skills.lock.json skills-lock.json
-made_claude_dir=
-if [ ! -e .claude ]; then
-  # npx skills links Claude Code copies into .claude/skills; this repo keeps none.
-  mkdir -p .claude/skills
-  made_claude_dir=1
-fi
+# npx skills links Claude Code copies into .claude/skills. The repo keeps
+# only its own verify-skills there, so remove whatever this run adds.
+mkdir -p .claude/skills
+before="$(ls -A .claude/skills)"
 cleanup() {
   mv skills-lock.json third-party-skills.lock.json
-  [ -z "$made_claude_dir" ] || rm -rf .claude
+  for entry in .claude/skills/*; do
+    name="${entry##*/}"
+    grep -qxF "$name" <<<"$before" || rm -rf -- "$entry"
+  done
 }
 trap cleanup EXIT
 npx --yes skills@latest "$@"

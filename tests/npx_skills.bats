@@ -18,3 +18,9 @@ setup() {
     grep -qE "^│ +$name\$" <<<"$output" || { echo "not listed: $name"; return 1; }
   done
 }
+
+@test "npx skills: the repo's own verify-skills stays internal" {
+  run bash -c "npx --yes skills@latest add '$REPO_ROOT' --list 2>&1 | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'"
+  [ "$status" -eq 0 ]
+  ! grep -qE "^│ +verify-skills\$" <<<"$output"
+}
