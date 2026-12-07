@@ -5,3 +5,4 @@ REPO_ROOT="$(cd "${_helper_dir}/../.." && pwd)"
 common_setup() {
   export REPO_ROOT
 }
+load "$(dirname "${BASH_SOURCE[0]}")/assert"
