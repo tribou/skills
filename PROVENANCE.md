@@ -71,11 +71,11 @@ Where each imported skill and reference came from, so it can be diffed against u
 | plan-to-implementation | `vendor/dotfiles/plan-to-implementation` | tribou/dotfiles | `skills/plan-to-implementation` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | session-outline | `vendor/dotfiles/session-outline` | tribou/dotfiles | `skills/session-outline` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | agent-usage-audit | `skills/agent-usage-audit` | tribou/dotfiles | `skills/agent-usage-audit` | `101a6ce93fb74adc2f0142373597fe5e6971cffb` | MIT |
-| grilling | `vendor/mattpocock/grilling` | mattpocock/skills | `skills/productivity/grilling` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
-| prototype | `vendor/mattpocock/prototype` | mattpocock/skills | `skills/engineering/prototype` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
-| domain-modeling | `vendor/mattpocock/domain-modeling` | mattpocock/skills | `skills/engineering/domain-modeling` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
-| wizard | `vendor/mattpocock/wizard` | mattpocock/skills | `skills/engineering/wizard` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
-| resolving-merge-conflicts | `vendor/mattpocock/resolving-merge-conflicts` | mattpocock/skills | `skills/engineering/resolving-merge-conflicts` | `153fc1b93de6584562765cdce299324e1ff9e661 (last commit before upstream removed it)` | MIT |
+| grilling | `skills/grilling` | mattpocock/skills | `skills/productivity/grilling` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
+| prototype | `skills/prototype` | mattpocock/skills | `skills/engineering/prototype` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
+| domain-modeling | `skills/domain-modeling` | mattpocock/skills | `skills/engineering/domain-modeling` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
+| wizard | `skills/wizard` | mattpocock/skills | `skills/engineering/wizard` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | MIT |
+| resolving-merge-conflicts | `skills/resolving-merge-conflicts` | mattpocock/skills | `skills/engineering/resolving-merge-conflicts` | `153fc1b93de6584562765cdce299324e1ff9e661 (last commit before upstream removed it)` | MIT |
 | humanizer | `vendor/reference/humanizer` | blader/humanizer | `SKILL.md` | `a32f24407364c74c812b43c15926d638bee1e072` | MIT |
 | deslop | `vendor/reference/cursor-team-kit/deslop` | cursor/plugins | `cursor-team-kit/skills/deslop` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | code-review plugin | `vendor/reference/anthropic-code-review` | anthropics/claude-plugins-official | `plugins/code-review` | `669039194fe272fe458c3c112cb6441b6dcc25a2` | Apache-2.0 |
