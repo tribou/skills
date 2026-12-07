@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Make a throwaway HOME with this checkout's skills installed, ready to drive.
+# Prints the sandbox path. Usage: launch [run-name]
+set -euo pipefail
+repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+run="${1:-run}-$(date +%Y%m%d-%H%M%S)"
+sandbox="$(mktemp -d "${TMPDIR:-/tmp}/verify-skills.XXXXXX")"
+touch "$sandbox/.verify-skills-sandbox"
+# A failed launch prints no path, so nobody could clean up after it.
+trap 'rm -rf -- "$sandbox"' ERR
+echo "$run" > "$sandbox/.run-name"
+echo "$repo" > "$sandbox/.repo"
+HOME="$sandbox" "$repo/install.sh" > "$sandbox/install.log"
+# Claude Code reads its login from ~/.claude/.credentials.json. Link the real
+# one so the sandbox can reach a model; cleanup removes only the link.
+if [ -f "$HOME/.claude/.credentials.json" ]; then
+  ln -s "$HOME/.claude/.credentials.json" "$sandbox/.claude/.credentials.json"
+fi
+# Plugins synced from your claude.ai account load in any HOME. Turn every one
+# off so drives see only this checkout's skills plus Claude Code's built-ins.
+python3 - "$HOME/.claude/plugins/synced" "$sandbox/.claude/settings.json" <<'PY'
+import json, pathlib, sys
+names = sorted({json.loads(p.read_text())["name"]
+                for p in pathlib.Path(sys.argv[1]).glob("*/*/.claude-plugin/plugin.json")})
+pathlib.Path(sys.argv[2]).write_text(json.dumps(
+    {"enabledPlugins": {f"{n}@synced": False for n in names}}, indent=2) + "\n")
+PY
+mkdir -p "$sandbox/project"
+git -C "$sandbox/project" init -q
+evidence="${VERIFY_EVIDENCE_DIR:-$HOME/.local/share/tstack/evidence/verify-skills}/$run"
+mkdir -p "$evidence"
+cp "$sandbox/install.log" "$evidence/install.log"
+echo "$evidence" > "$sandbox/.evidence"
+trap - ERR
+echo "$sandbox"

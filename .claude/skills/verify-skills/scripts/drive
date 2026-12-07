@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Send one prompt to Claude Code in the sandbox and keep the evidence.
+# Usage: drive <sandbox> <step-name> <prompt>
+# Env: VERIFY_MODEL (default haiku), VERIFY_TOOLS (default Read,Glob,Grep).
+set -euo pipefail
+sandbox="${1:?usage: drive <sandbox> <step-name> <prompt>}"
+step="${2:?step name}"
+prompt="${3:?prompt}"
+[ -f "$sandbox/.verify-skills-sandbox" ] || { echo "not a launch sandbox: $sandbox" >&2; exit 2; }
+evidence="$(cat "$sandbox/.evidence")"
+out="$evidence/$step"
+mkdir -p "$out"
+printf '%s\n' "$prompt" > "$out/prompt.txt"
+(
+  cd "$sandbox/project"
+  HOME="$sandbox" ANTHROPIC_API_KEY='' timeout "${VERIFY_TIMEOUT:-300}" \
+    claude -p --model "${VERIFY_MODEL:-haiku}" \
+      --allowedTools "${VERIFY_TOOLS:-Read,Glob,Grep}" \
+      --output-format stream-json --verbose "$prompt" \
+      </dev/null > "$out/transcript.jsonl" 2> "$out/stderr.txt"
+) || echo "claude exited non-zero; see $out/stderr.txt" >&2
+python3 - "$out" <<'PY'
+import json, sys, pathlib
+out = pathlib.Path(sys.argv[1])
+calls, result, cost = [], None, None
+for line in (out / "transcript.jsonl").read_text().splitlines():
+    try:
+        d = json.loads(line)
+    except ValueError:
+        continue
+    if d.get("type") == "assistant":
+        for c in d["message"]["content"]:
+            if c.get("type") == "tool_use":
+                calls.append(f'{c["name"]} {json.dumps(c["input"])}')
+    elif d.get("type") == "result":
+        result, cost = d.get("result"), d.get("total_cost_usd")
+(out / "tool-calls.txt").write_text("\n".join(calls) + "\n")
+(out / "result.txt").write_text((result or "") + "\n")
+print("== tool calls"); print("\n".join(calls) or "(none)")
+print("== reply"); print(result)
+print(f"== cost_usd {cost}  evidence {out}")
+PY

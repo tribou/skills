@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Read-only check that a sandbox from launch is worth driving.
+# Usage: doctor <sandbox>
+set -uo pipefail
+sandbox="${1:?usage: doctor <sandbox>}"
+fail=0
+check() { if eval "$2" >/dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
+check "sandbox made by launch" "[ -f '$sandbox/.verify-skills-sandbox' ]"
+repo="$(cat "$sandbox/.repo" 2>/dev/null)"
+check "claude on PATH ($(claude --version 2>/dev/null | head -1))" "command -v claude"
+check "login link resolves" "[ -e '$sandbox/.claude/.credentials.json' ]"
+check "sandbox settings only turn synced plugins off" "python3 -c \"import json,sys; d=json.load(open('$sandbox/.claude/settings.json')); sys.exit(not (set(d)=={'enabledPlugins'} and not any(d['enabledPlugins'].values())))\""
+missing=0
+for dir in "$repo"/skills/*/; do
+  name="$(basename "$dir")"
+  for target in "$sandbox/.claude/skills" "$sandbox/.agents/skills"; do
+    [ "$(readlink "$target/$name")" = "${dir%/}" ] || { echo "      not linked: $target/$name"; missing=1; }
+  done
+done
+check "every skill in $repo/skills linked into both sandbox folders" "[ $missing -eq 0 ]"
+check "evidence folder exists" "[ -d \"\$(cat '$sandbox/.evidence')\" ]"
+exit $fail
