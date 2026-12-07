@@ -4,8 +4,8 @@ Where each imported skill and reference came from, so it can be diffed against u
 
 | Skill | Lives at | Source repo | Source path | Commit | License |
 | --- | --- | --- | --- | --- | --- |
-| create-verification-skill | `vendor/pstack/create-verification-skill` | cursor/plugins | `pstack/skills/create-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
-| maintain-verification-skill | `vendor/pstack/maintain-verification-skill` | cursor/plugins | `pstack/skills/maintain-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| create-verification-skill | `skills/create-verification-skill` | cursor/plugins | `pstack/skills/create-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
+| maintain-verification-skill | `skills/maintain-verification-skill` | cursor/plugins | `pstack/skills/maintain-verification-skill` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | interrogate | `skills/interrogate` | cursor/plugins | `pstack/skills/interrogate` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | blast-radius | `skills/blast-radius` | cursor/plugins | `pstack/skills/blast-radius` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | benchmark-checklist | `skills/benchmark-checklist` | cursor/plugins | `pstack/skills/benchmark-checklist` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
