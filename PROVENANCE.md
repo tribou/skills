@@ -69,7 +69,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | dispatching-parallel-agents | `skills/dispatching-parallel-agents` | obra/superpowers (copy in tribou/dotfiles) | `tribou/dotfiles .agents/skills/dispatching-parallel-agents (upstream skills/dispatching-parallel-agents)` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | systematic-debugging | `skills/systematic-debugging` | obra/superpowers (copy in tribou/dotfiles) | `tribou/dotfiles .agents/skills/systematic-debugging (upstream skills/systematic-debugging)` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | writing-skills | `skills/writing-skills` | obra/superpowers (copy in tribou/dotfiles) | `tribou/dotfiles .agents/skills/writing-skills (upstream skills/writing-skills)` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
-| brainstorming-to-issue | `vendor/dotfiles/brainstorming-to-issue` | tribou/dotfiles | `skills/brainstorming-to-issue` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
+| brainstorming-to-issue (now brainstorm-to-spec) | `skills/brainstorm-to-spec` | tribou/dotfiles | `skills/brainstorming-to-issue` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | issue-to-plan | `vendor/dotfiles/issue-to-plan` | tribou/dotfiles | `skills/issue-to-plan` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | plan-to-implementation | `vendor/dotfiles/plan-to-implementation` | tribou/dotfiles | `skills/plan-to-implementation` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
 | session-outline | `skills/session-outline` | tribou/dotfiles | `skills/session-outline` | `d07c6c0875542ed3605f0a2b22f83ff88e79c9f8` | MIT |
