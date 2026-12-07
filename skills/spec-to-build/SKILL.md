@@ -29,7 +29,7 @@ The parent coordinates and never writes product code.
 - Judge each owner by what it did (commits, pushes, PR updates, ask items), never by its status text. Probe an owner that shows nothing new for 30 minutes past its expected run time. An owner that errors or can't start is replaced at once with a fresh one, given the brief, the branch and the stuck owner's last report.
 - When the repo's verify-\<app\> skill says two instances can't run side by side (shared ports, data folders or build output), owners take turns running live verification. The parent hands out the turn.
 
-**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after step 7. The parent then runs steps 6, 8 and 9 itself: it starts the **requesting-code-review** reviewers and checkers as its own subagents on the owner's branch, opens the PR, and runs **pr-steward**. A subagent can't start subagents in Claude Code, so this keeps review separate. In both cases the agent that writes the code never reviews it.
+**Phase owners.** When herdr is available (`HERDR_ENV=1`), each owner runs as a full session in a new named herdr tab, using the same agent kind as the parent, so it can start its own subagents. Follow the "Called by a tstack workflow" section of **herdr**. Otherwise each owner is a subagent that writes its own code and stops after step 5, with its work committed but not pushed. The parent then runs steps 6 to 9 itself: it starts the **requesting-code-review** reviewers and checkers as its own subagents on the owner's worktree, sends confirmed findings to a fresh agent to fix, then pushes, opens the PR and runs **pr-steward**. A subagent can't start subagents in Claude Code, so this keeps review separate. In both cases the agent that writes the code never reviews it.
 
 Every owner gets the kickoff in `owner-kickoff.md` in this folder, filled in. Its first line is `Read <skills>/tstack/worker.md before anything else.`
 
@@ -37,7 +37,7 @@ Review findings go back to the same owner when it runs in a herdr tab, because i
 
 ## 3. Per unit
 
-The owner does every one of these, in order, however small the diff. `owner-kickoff.md` carries them to the owner. A skipped step is a failed unit, not a saving. In the subagent fallback, the owner stops after step 7 and the parent runs steps 6, 8 and 9 (section 2).
+The owner does every one of these, in order, however small the diff. `owner-kickoff.md` carries them to the owner. A skipped step is a failed unit, not a saving. In the subagent fallback, the owner stops after step 5 and the parent runs steps 6 to 9 (section 2).
 
 1. **Claim** the issue when the profile's `claim_issue` is true: assign yourself and comment that work started.
 2. **Design** with **architect**. Run **interrogate** only when the design is contested.
