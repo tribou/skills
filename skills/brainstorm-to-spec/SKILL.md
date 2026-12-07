@@ -57,7 +57,7 @@ Save outcomes only: no Q&A logs, no quotes of the user, no decision history. Red
 
 `spec-lifecycle.md` has the template. Every spec has:
 
-- **Intent and why**, **goals, non-goals and anti-goals**, **constraints**, **how** (the parts the user decided, as they decided them), and **left to the builder**.
+- Intent and why; goals, non-goals and anti-goals; constraints; how (the parts the user decided, as they decided them); and what is left to the builder.
 - **A done check that can pass or fail**: the commands, screenshots or observations that prove it works.
 - **No list of possible edge cases.** Listing them up front invents edge cases that don't exist and slows the work. Verification and code review find the real ones against real code.
 - **No size labels.**
