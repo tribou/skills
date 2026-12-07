@@ -19,7 +19,7 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 
 ## Writing skills
 
-- Plain `SKILL.md` with `name`, `description`, and optionally `disable-model-invocation`. No harness-only frontmatter, agent files, plugin manifests or per-harness copies. The skill ID is the folder name.
+- Plain `SKILL.md` with `name`, `description`, and optionally `disable-model-invocation`. The one exception is verify-skills, which also carries `metadata.internal: true` (see Layout). No harness-only frontmatter, agent files, plugin manifests or per-harness copies. The skill ID is the folder name.
 - Leaf skills stay separate and are cited by name. Never fold one skill's content into another.
 - Use the writing-skills skill (`skills/writing-skills/SKILL.md`) to write or change a skill.
 - Run the unslop lint on every prose change: `skills/unslop/scripts/lint skills/`. Wrap quoted bad examples in `<!-- unslop-lint off -->` and `<!-- unslop-lint on -->`.
