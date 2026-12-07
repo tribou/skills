@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Each entry names when the principle applies. A skill that applies a principle reads that principle's leaf in full at `<skills>/principle-<name>/SKILL.md` (harness-map explains `<skills>`). In a reply, name each principle that changed a decision and the choice it changed, and cite only principles whose leaf you read this session.
 
-Adapted from the Principles section of pstack's poteto-mode router.
+Adapted from the Principles section of pstack's router skill.
 
 ## Core
 
