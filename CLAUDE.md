@@ -43,4 +43,4 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 
 - `npx --yes bats tests/` runs everything. It needs `bun` (agent-usage-audit) and `jq`.
 - To prove a change the way a user meets it, run `.claude/skills/verify-skills/` (launch, doctor, drive, cleanup).
-- `./install.sh` links every skill into `~/.agents/skills/` and `~/.claude/skills/`. Try it against a throwaway home: `HOME=$(mktemp -d) ./install.sh`.
+- `./install.sh` links every skill into `~/.agents/skills/` and `~/.claude/skills/`. Try it against a throwaway home: `HOME=$(mktemp -d) ./install.sh`. `./uninstall.sh` removes those links and nothing else.
