@@ -14,20 +14,20 @@ In Claude Code, roles run Claude models only. Never start another vendor's comma
 
 | Role | Claude Code `model effort` | opencode |
 | --- | --- | --- |
-| code (feature, refactor, bug fix, perf) | `opus xhigh` | parent |
+| code (feature, refactor, bug fix, perf) | `opus high` | parent |
 | judgment and prose | `opus high` | parent |
 | mechanical edits | `sonnet high` | parent |
 | verification (rerunning a command, checking a finding) | `sonnet high` | parent |
-| arena runners | `fable high`, `opus high`, `sonnet high` | parent, one seat per runner |
-| arena cross-judge | the first of `sonnet high`, `opus high`, `fable high` whose model differs from the parent's | parent |
-| interrogate reviewers | `fable high`, `opus high`, `sonnet high` | parent, one seat per reviewer |
+| arena runners | `opus high`, `sonnet high`, `haiku high` | parent, one seat per runner |
+| arena cross-judge | the first of `sonnet high`, `opus high` whose model differs from the parent's | parent |
+| interrogate reviewers | `opus high`, `sonnet high` | parent, one seat per reviewer |
 | requesting-code-review reviewers | `opus high` | parent |
 | requesting-code-review checker | `sonnet high` | parent |
-| parallel workers | `opus high` | parent |
+| parallel workers | `sonnet high` | parent |
 
 Rules for every row:
 
 - Raise a role one effort step, up to `xhigh`, for the hardest or subtlest work. Lower it for routine work. Panel seats keep their listed effort.
-- `fable` runs outside a panel only when the user named it for the task.
+- `fable` runs only when the user named it for the task.
 - If the harness rejects a model, don't pass it again. Fall back to the parent model and say so.
 - A panel with fewer distinct models than seats still runs every seat. Each seat gets its own worktree, so the runs differ.
