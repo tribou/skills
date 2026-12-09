@@ -14,6 +14,16 @@ It never touches a path it didn't create. Anything already at a target path is s
 
 Or copy the skills into a project with `npx skills add tribou/skills`.
 
+## Uninstall
+
+Remove every link `install.sh` made, then delete the clone:
+
+```sh
+./uninstall.sh
+```
+
+It removes only links that point into this clone, so run it before you delete the clone. Skills copied in with `npx skills add` are plain folders in that project: delete them there.
+
 ## Use
 
 Every skill except `tstack` loads only when you type it. The ones you start:
