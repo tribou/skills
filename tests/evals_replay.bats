@@ -77,6 +77,7 @@ out_dir() {
   ! grep -q '^GH_TOKEN=' "$b/env"
   ! grep -q '^SSH_AUTH_SOCK=' "$b/env"
   ! grep -q '^HERDR_' "$b/env"
+  [[ "$(grep '^DOCKER_HOST=' "$b/env")" == "DOCKER_HOST=unix://$sandbox/"* ]]
 }
 
 @test "replay: the builder prompt runs /tstack with the ticket" {
@@ -184,4 +185,41 @@ out_dir() {
     [ "$status" -eq 0 ]
     grep -qF "grader read outside its folder: $peek" "$(out_dir)/report.md"
   done
+}
+
+@test "replay: a non-UTF-8 file in the change still reaches the diff and the check" {
+  export EVALS_STUB_LATIN1=1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_LATIN1
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e 'has("error") | not' "$out/runs/claude-haiku/run.json"
+  grep -q $'^+caf\xe9' "$out/runs/claude-haiku/diff.patch"
+  grep -q "check-ran" "$out/runs/claude-haiku/check.txt"
+}
+
+@test "replay: a model with a variant gets a run folder its report links can reach" {
+  replay run "$CASE" --run 'opencode:opencode/big-pickle#high'
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  [ -d "$out/runs/opencode-opencode_big-pickle_high" ]
+  grep -q '(runs/opencode-opencode_big-pickle_high/diff.patch)' "$out/report.md"
+}
+
+@test "replay: a grade that fails validation shows as an error, not the grader's own score" {
+  export EVALS_STUB_BAD_GRADE=1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_BAD_GRADE
+  [ "$status" -eq 0 ]
+  report="$(cat "$(out_dir)/report.md")"
+  [[ "$report" == *"| demo | claude | haiku | error |"* ]]
+  [[ "$report" != *"90%"* ]]
+}
+
+@test "replay: a sandbox that cannot be removed is named, and the run keeps its record" {
+  export EVALS_STUB_STUCK=1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_STUCK
+  left="$(printf '%s\n' "$output" | sed -n 's/.*could not remove \([^ ;]*\).*/\1/p' | head -1)"
+  [ -n "$left" ] && chmod -R u+w "$left" && rm -rf "$left"
+  [ "$status" -eq 0 ]
+  [ -n "$left" ]
+  jq -e '(has("error") | not) and .tokens.input == 100' "$(out_dir)/runs/claude-haiku/run.json"
 }

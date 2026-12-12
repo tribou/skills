@@ -29,7 +29,11 @@ case "$prompt" in
       outside) git worktree add -q "$EVALS_STUB_LOG/feat" -b feat && cd "$EVALS_STUB_LOG/feat" ;;
     esac
     echo "change from the builder" > feature.txt
-    git add feature.txt
+    [ -n "${EVALS_STUB_LATIN1:-}" ] && printf 'caf\xe9\n' > latin1.txt
+    if [ -n "${EVALS_STUB_STUCK:-}" ]; then
+      mkdir -p "$HOME/stuck" && touch "$HOME/stuck/f" && chmod 555 "$HOME/stuck"
+    fi
+    git add feature.txt ${EVALS_STUB_LATIN1:+latin1.txt}
     git commit -qm "feat: add feature"
     ;;
   *"Write the grading criteria"*)
@@ -47,6 +51,9 @@ case "$prompt" in
           {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "runs/\($id)/diff.patch"},
           {id: "C2", verdict: "partial", reason: "README untouched", evidence: "check.txt"}]}'
     done | jq -s '{runs: .}' > grades.json
+    if [ -n "${EVALS_STUB_BAD_GRADE:-}" ]; then
+      jq '.runs[0].score = 90 | .runs[0].criteria |= map(select(.id != "C2"))' grades.json > g && mv g grades.json
+    fi
     ;;
   *) role=unknown ;;
 esac

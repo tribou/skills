@@ -38,13 +38,14 @@ Each run gets its own throwaway `HOME` from verify-skills' `launch`, with this c
 
 - The copy holds no commit after `base` and has no remote.
 - The harness starts with a short list of host variables (`PATH`, `TERM`, `LANG`, `USER`), so no GitHub token, SSH agent or herdr session reaches it. `--pass-env NAME` adds one, such as a provider key for opencode.
+- `DOCKER_HOST` points at a socket that doesn't exist, so a build can't use Docker. Docker runs as root: a build that uses it can read anything on the host, leave root-owned files the runner can't delete, and fill the disk. To allow it, set `DOCKER_HOST` on the host and pass `--pass-env DOCKER_HOST`.
 - Claude Code runs `claude -p` with permission prompts off and WebFetch and WebSearch turned off. It uses your Claude Code login.
 - opencode runs `opencode run --standalone` with webfetch and websearch denied. Without `--pass-env`, only models that need no key are reachable, such as `opencode/big-pickle`.
 - The prompt is `/tstack` followed by the ticket and a note that the run is offline and must not push or open a pull request.
 
 The builder runs as your user, so it could still read a path outside its `HOME` if it knew one, or fetch the live issue with `curl`. Nothing in the copy points it there.
 
-All runs of a case build side by side. Each build has a two-hour limit (`--timeout`).
+All runs of a case build side by side. Each build has a two-hour limit (`--timeout`). A sandbox the runner can't remove is named in its output and left for you to delete.
 
 ## Grading
 

@@ -7,6 +7,7 @@ import concurrent.futures
 import json
 import os
 import random
+import re
 import secrets
 import shutil
 import signal
@@ -59,9 +60,12 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
+def git_bytes(*args, cwd=None, env=None):
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True).stdout
+
+
 def git(*args, cwd=None, env=None):
-    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
-                          capture_output=True, text=True).stdout
+    return git_bytes(*args, cwd=cwd, env=env).decode()
 
 
 def load_case(case_dir):
@@ -85,7 +89,7 @@ def parse_runs(specs):
         harness, _, model = spec.partition(":")
         if harness not in HARNESSES or not model:
             die(f"run must be HARNESS:MODEL with HARNESS one of {', '.join(HARNESSES)}: {spec}")
-        slug = f"{harness}-{model}".replace("/", "_").replace(":", "_")
+        slug = re.sub(r"[^A-Za-z0-9._-]", "_", f"{harness}-{model}")
         seen[slug] = seen.get(slug, 0) + 1
         if seen[slug] > 1:
             slug = f"{slug}-{seen[slug]}"
@@ -130,12 +134,14 @@ def launch(evidence_dir, name):
 
 
 def cleanup(sandbox):
-    subprocess.run([str(SANDBOX / "cleanup"), str(sandbox)], check=True, capture_output=True)
+    if subprocess.run([str(SANDBOX / "cleanup"), str(sandbox)], capture_output=True).returncode:
+        log(f"could not remove {sandbox}; a build left files your user cannot delete")
 
 
 def clean_env(home, pass_env, **extra):
     env = {k: os.environ[k] for k in HOST_ENV if k in os.environ}
-    env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"), **extra)
+    env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"),
+               DOCKER_HOST=f"unix://{home}/docker-blocked.sock", **extra)
     env.update({k: os.environ[k] for k in pass_env if k in os.environ})
     return env
 
@@ -233,7 +239,7 @@ def build(run, case, base_copy, run_dir, timeout, pass_env):
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
         patch, where = largest_change(project, case["base"])
-        (run_dir / "diff.patch").write_text(patch)
+        (run_dir / "diff.patch").write_bytes(patch)
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
         record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
                   "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where}
@@ -266,12 +272,12 @@ def largest_change(project, base):
             env = {**os.environ, "GIT_INDEX_FILE": index.name}
             git("read-tree", "HEAD", cwd=path, env=env)
             git("add", "-A", "--", ".", *nested, cwd=path, env=env)
-            patch = git("diff", "--cached", "--binary", base, cwd=path, env=env)
+            patch = git_bytes("diff", "--cached", "--binary", base, cwd=path, env=env)
         candidates.append((patch, os.path.relpath(path, project.parent)))
     checked_out = {t.get("branch") for t in trees}
     for ref in git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=project).split():
         if ref not in checked_out:
-            candidates.append((git("diff", "--binary", base, ref, cwd=project), ref))
+            candidates.append((git_bytes("diff", "--binary", base, ref, cwd=project), ref))
     patch, where = max(candidates, key=lambda c: len(c[0]))
     return patch, where if patch else None
 
@@ -286,7 +292,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
         (home / "tmp").mkdir(parents=True)
         with open(out_file, "w") as out:
             if patch:
-                applied = subprocess.run(["git", "apply", "--binary", "-"], input=patch.encode(),
+                applied = subprocess.run(["git", "apply", "--binary", "-"], input=patch,
                                          cwd=tree, stdout=out, stderr=subprocess.STDOUT)
                 if applied.returncode:
                     out.write("\nthe diff did not apply to base; check not run\n")
@@ -393,7 +399,8 @@ def score(entry, criteria):
     verdicts = {c.get("id"): c for c in entry.get("criteria", [])}
     missing = [c for c in criteria if verdicts.get(c, {}).get("verdict") not in VERDICTS]
     if missing:
-        return {"error": f"no valid verdict for {', '.join(missing)}", **entry}
+        kept = {k: v for k, v in entry.items() if k != "score"}
+        return {**kept, "error": f"no valid verdict for {', '.join(missing)}"}
     points = sum(VERDICTS[verdicts[c]["verdict"]] for c in criteria)
     return {**entry, "score": round(100 * points / len(criteria))}
 
@@ -475,7 +482,7 @@ def cmd_run(args):
     with tempfile.TemporaryDirectory() as tmp:
         base_copy = Path(tmp) / "base"
         checkout_base_only(src, case["base"], base_copy)
-        check_patched_copy(case, base_copy, "", out / "base-check.txt", args.check_timeout)
+        check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout)
         for run in runs:
             (out / "runs" / run["slug"]).mkdir()
         with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
@@ -491,9 +498,9 @@ def cmd_run(args):
             run_dir = out / "runs" / run["slug"]
             patch = run_dir / "diff.patch"
             if not patch.exists():
-                patch.write_text("")
-            check_patched_copy(case, base_copy, patch.read_text(), run_dir / "check.txt", args.check_timeout)
-    (out / "shipped.patch").write_text(git("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
+                patch.write_bytes(b"")
+            check_patched_copy(case, base_copy, patch.read_bytes(), run_dir / "check.txt", args.check_timeout)
+    (out / "shipped.patch").write_bytes(git_bytes("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")
     else:
