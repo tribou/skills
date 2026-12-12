@@ -1,0 +1,176 @@
+#!/usr/bin/env bats
+# evals/replay with stand-in claude and opencode binaries, so no model runs.
+
+setup() {
+  load 'test_helper/common_setup'
+  common_setup
+  REPO="$(cd "$REPO_ROOT" && pwd -P)"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME"
+  export PATH="$REPO/tests/fixtures/evals/bin:$PATH"
+  export EVALS_STUB_LOG="$BATS_TEST_TMPDIR/stub"
+  export TSTACK_EVALS_DIR="$BATS_TEST_TMPDIR/out"
+  export GH_TOKEN=do-not-pass SSH_AUTH_SOCK=/do/not/pass HERDR_ENV=1
+  mkdir -p "$EVALS_STUB_LOG"
+
+  SRC="$BATS_TEST_TMPDIR/src"
+  git init -q -b main "$SRC"
+  git -C "$SRC" config user.email t@example.com
+  git -C "$SRC" config user.name t
+  echo readme > "$SRC/README"
+  git -C "$SRC" add README && git -C "$SRC" commit -qm base
+  BASE="$(git -C "$SRC" rev-parse HEAD)"
+  echo shipped > "$SRC/shipped.txt"
+  git -C "$SRC" add shipped.txt && git -C "$SRC" commit -qm "shipped change"
+  SHIPPED="$(git -C "$SRC" rev-parse HEAD)"
+  echo later > "$SRC/later.txt"
+  git -C "$SRC" add later.txt && git -C "$SRC" commit -qm later
+
+  CASE="$BATS_TEST_TMPDIR/cases/demo"
+  make_case "$CASE" ticket.md
+}
+
+make_case() {
+  mkdir -p "$1"
+  printf '# Add a feature\n\nAdd feature.txt.\n' > "$1/$2"
+  jq -n --arg repo "$SRC" --arg base "$BASE" --arg shipped "$SHIPPED" --arg ticket "$2" \
+    '{repo: $repo, base: $base, ticket: $ticket, shipped: {commit: $shipped},
+      check: "test -f feature.txt && echo check-ran",
+      runs: ["claude:haiku", "opencode:opencode/big-pickle"]}' > "$1/case.json"
+}
+
+replay() {
+  run "$REPO/evals/replay" "$@" --pass-env EVALS_STUB_LOG
+}
+
+stub_dir() {
+  grep -lx "$1" "$EVALS_STUB_LOG"/*/role | head -1 | xargs dirname
+}
+
+out_dir() {
+  printf '%s\n' "$output" | tail -1
+}
+
+@test "replay: a case missing a field is refused with its name" {
+  jq 'del(.base)' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"base"* ]]
+}
+
+@test "replay: the builder starts at the base commit with no remote and no later commits" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  [ "$(cat "$b/head")" = "$BASE" ]
+  [ -z "$(cat "$b/remotes")" ]
+  [ "$(cat "$b/commits")" = 1 ]
+}
+
+@test "replay: the builder sees this checkout's skills and none of the host's credentials" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  grep -qx tstack "$b/skills"
+  sandbox="$(sed -n 's/^HOME=//p' "$b/env")"
+  [ "$sandbox" != "$HOME" ]
+  [ "$(readlink "$sandbox/.claude/skills/tstack")" = "$REPO/skills/tstack" ]
+  ! grep -q '^GH_TOKEN=' "$b/env"
+  ! grep -q '^SSH_AUTH_SOCK=' "$b/env"
+  ! grep -q '^HERDR_' "$b/env"
+}
+
+@test "replay: the builder prompt runs /tstack with the ticket" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  [[ "$(cat "$b/prompt")" == "/tstack # Add a feature"* ]]
+  grep -q "Add feature.txt." "$b/prompt"
+}
+
+@test "replay: claude builds with the chosen model, no permission prompts and no web tools" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  [ "$(cat "$b/model")" = haiku ]
+  grep -q -- "--permission-mode bypassPermissions" "$b/args"
+  grep -q -- "--disallowedTools WebFetch,WebSearch" "$b/args"
+}
+
+@test "replay: opencode builds on a private server with web tools denied" {
+  replay run "$CASE" --run opencode:opencode/big-pickle
+  [ "$status" -eq 0 ]
+  b="$(dirname "$(ls "$EVALS_STUB_LOG"/opencode-*/prompt)")"
+  [ "$(cat "$b/model")" = opencode/big-pickle ]
+  grep -q -- "--standalone" "$b/args"
+  jq -e '.permissions[] | select(.action == "webfetch" and .effect == "deny")' "$b/config.json"
+}
+
+@test "replay: criteria come from the ticket alone, before grading" {
+  replay run "$CASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$(stub_dir criteria)/workspace")" = ticket.md ]
+  out="$(out_dir)"
+  [ -s "$out/criteria.json" ]
+  [ "$(stat -c %Y "$out/criteria.json")" -le "$(stat -c %Y "$out/grading/grades.json")" ]
+}
+
+@test "replay: the grader sees anonymous runs and never the model or harness" {
+  replay run "$CASE"
+  [ "$status" -eq 0 ]
+  g="$(stub_dir grader)"
+  grep -q '^./ticket.md$' "$g/workspace"
+  grep -q '^./criteria.json$' "$g/workspace"
+  grep -q '^./shipped.patch$' "$g/workspace"
+  [ "$(grep -c '/diff.patch$' "$g/workspace")" = 2 ]
+  [ "$(grep -c '/check.txt$' "$g/workspace")" = 2 ]
+  ! grep -qiE 'haiku|big-pickle|opencode|claude' "$g/seen"
+  ! grep -qiE 'haiku|pickle|opencode|claude' "$g/workspace"
+  ! grep -q transcript "$g/workspace"
+}
+
+@test "replay: the report lists grade, time, tokens and cost per harness and model, with links" {
+  replay run "$CASE"
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  report="$(cat "$out/report.md")"
+  [[ "$report" == *"| claude | haiku |"* ]]
+  [[ "$report" == *"| opencode | opencode/big-pickle |"* ]]
+  [[ "$report" == *"75%"* ]]
+  [[ "$report" == *"\$0.25"* ]]
+  [[ "$report" == *"\$0.50"* ]]
+  [[ "$report" == *"feature.txt added"* ]]
+  for f in diff.patch transcript.jsonl check.txt; do
+    [[ "$report" == *"runs/claude-haiku/$f"* ]]
+  done
+  grep -q "check-ran" "$out/runs/claude-haiku/check.txt"
+  jq -e '.tokens.input == 100 and .tokens.output == 50 and .seconds >= 0' "$out/runs/claude-haiku/run.json"
+  jq -e '.tokens.input == 300 and .cost_usd == 0.5' "$out/runs/opencode-opencode_big-pickle/run.json"
+}
+
+@test "replay: the change is found on a branch in a worktree the builder made" {
+  export EVALS_STUB_WORKTREE=1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_WORKTREE
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  grep -q '^+change from the builder' "$out/runs/claude-haiku/diff.patch"
+  grep -q "check-ran" "$out/runs/claude-haiku/check.txt"
+}
+
+@test "replay: --criteria reuses a criteria file, and report joins two cases" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  first="$(out_dir)"
+  rewrite="$BATS_TEST_TMPDIR/cases/demo-rewrite"
+  make_case "$rewrite" rewrite.md
+  rm -rf "$EVALS_STUB_LOG"/*
+  replay run "$rewrite" --run claude:haiku --criteria "$first/criteria.json"
+  [ "$status" -eq 0 ]
+  second="$(out_dir)"
+  [ -z "$(stub_dir criteria)" ]
+  cmp "$first/criteria.json" "$second/criteria.json"
+  run "$REPO/evals/replay" report "$first" "$second"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| demo | claude | haiku |"* ]]
+  [[ "$output" == *"| demo-rewrite | claude | haiku |"* ]]
+}

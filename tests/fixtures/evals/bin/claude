@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Stand-in for `claude -p` in tests/evals_replay.bats. It records what it was
+# given, acts out the builder, criteria writer or grader, and prints the
+# stream-json lines the runner reads.
+set -euo pipefail
+prompt="${*: -1}"
+model=unset
+while [ $# -gt 0 ]; do
+  [ "$1" = --model ] && model="$2"
+  shift
+done
+log="${EVALS_STUB_LOG:?}/claude-$$"
+mkdir -p "$log"
+printf '%s' "$prompt" > "$log/prompt"
+printf '%s\n' "$model" > "$log/model"
+env > "$log/env"
+pwd > "$log/cwd"
+ps -o args= -p $$ > "$log/args" 2>/dev/null || true
+case "$prompt" in
+  /tstack*)
+    role=builder
+    git rev-parse HEAD > "$log/head"
+    git remote > "$log/remotes"
+    git rev-list --all --count > "$log/commits"
+    ls "$HOME/.claude/skills" > "$log/skills"
+    if [ "${EVALS_STUB_WORKTREE:-}" = 1 ]; then
+      git worktree add -q .worktrees/feat -b feat
+      cd .worktrees/feat
+    fi
+    echo "change from the builder" > feature.txt
+    git add feature.txt
+    git commit -qm "feat: add feature"
+    ;;
+  *"Write the grading criteria"*)
+    role=criteria
+    ls > "$log/workspace"
+    printf '%s\n' '[{"id":"C1","criterion":"Adds feature.txt"},{"id":"C2","criterion":"Keeps README"}]' > criteria.json
+    ;;
+  *"Grade each run"*)
+    role=grader
+    find . -type f | sort > "$log/workspace"
+    find . -type f -exec cat {} + > "$log/seen"
+    for d in runs/*/; do
+      jq -n --arg id "$(basename "$d")" \
+        '{id: $id, summary: "looks fine", criteria: [
+          {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "diff.patch"},
+          {id: "C2", verdict: "partial", reason: "README untouched", evidence: "check.txt"}]}'
+    done | jq -s '{runs: .}' > grades.json
+    ;;
+  *) role=unknown ;;
+esac
+echo "$role" > "$log/role"
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"x"}}]}}'
+jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
+  modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'

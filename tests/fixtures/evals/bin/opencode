@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Stand-in for opencode in tests/evals_replay.bats: `run` acts out a build,
+# `stats` prints usage totals.
+set -euo pipefail
+cmd="$1"
+shift
+case "$cmd" in
+  run)
+    prompt="${*: -1}"
+    model=unset
+    args="$*"
+    while [ $# -gt 0 ]; do
+      [ "$1" = -m ] && model="$2"
+      shift
+    done
+    log="${EVALS_STUB_LOG:?}/opencode-$$"
+    mkdir -p "$log"
+    printf '%s' "$prompt" > "$log/prompt"
+    printf '%s\n' "$args" > "$log/args"
+    printf '%s\n' "$model" > "$log/model"
+    env > "$log/env"
+    cp "$HOME/.config/opencode/opencode.json" "$log/config.json"
+    echo "change from the builder" > feature.txt
+    git add feature.txt
+    git commit -qm "feat: add feature"
+    printf '%s\n' '{"type":"step_finish","part":{"cost":0,"tokens":{"input":5,"output":5}}}'
+    ;;
+  stats)
+    printf '%s\n' '{"tokens":{"input":300,"output":70,"reasoning":5,"cache":{"read":900,"write":0}},"cost":0.5}'
+    ;;
+  *) echo "stub opencode: unexpected $cmd" >&2; exit 2 ;;
+esac
