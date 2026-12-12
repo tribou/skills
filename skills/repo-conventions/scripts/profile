@@ -43,13 +43,13 @@ defaults() {
     personal)
       jq -n '{mode: "personal", spec: "github-issues", pr_open_as: "ready",
         agents_may_merge: true, claim_issue: true, ask_items: "pr-blocked-section",
-        comments: "explain why only", audit: true, merge_commits_on_pr_branches: true,
+        comments: "explain why only", audit: true,
         verify: "later", verify_location: "committed"}'
       ;;
     team)
       jq -n '{mode: "team", spec: "private-file", pr_open_as: "draft",
         agents_may_merge: false, claim_issue: false, ask_items: "private",
-        comments: "follow the repo", audit: false, merge_commits_on_pr_branches: false,
+        comments: "follow the repo", audit: false,
         verify: "later", verify_location: "per-user"}'
       ;;
   esac

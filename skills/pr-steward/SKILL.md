@@ -26,9 +26,8 @@ Run `scripts/pr-state <pr>` from the repo for a JSON snapshot (state, mergeable,
 
 ### 1. Conflicts
 
-- If the PR conflicts with its base, or the base has moved and the ready check needs an up-to-date branch: merge the base in (`git fetch origin && git merge origin/<base>`), resolving conflicts with **resolving-merge-conflicts**. Re-run the repo's tests and its verify-\<app\> skill, then push.
-- If the profile's `merge_commits_on_pr_branches` is false, or branch protection requires linear history: don't merge. Write an ask item naming the branch that needs updating, and go on to threads.
-- Never rebase, retarget or force-push.
+- If the PR conflicts with its base, or the base has moved and the ready check needs an up-to-date branch: merge the base in (`git fetch origin && git merge origin/<base>`), resolving conflicts with **resolving-merge-conflicts**. Re-run the repo's tests and its verify-\<app\> skill, then push. Merge commits keep the branch's history; a squash merge folds them away when the PR lands.
+- Never rebase, retarget or force-push, and never push to a protected branch.
 
 ### 2. Review threads
 

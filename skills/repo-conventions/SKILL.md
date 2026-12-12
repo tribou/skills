@@ -50,7 +50,6 @@ If the user chose "now" for verify-\<app\>, run create-verification-skill as its
 | `mode` | `personal` | `team` |
 | `spec`: where specs live | `github-issues` | `private-file` |
 | `pr_template`: path, or null | from the repo | from the repo |
-| `merge_commits_on_pr_branches`: may pr-steward merge the base in | `true` | `false` |
 | `pr_open_as` | `ready` | `draft`, marked ready once pr-steward's ready check passes, so CODEOWNERS aren't pinged before then |
 | `agents_may_merge` (read only by autopilot-full) | `true` | `false` |
 | `claim_issue`: assign yourself and comment when starting | `true` | `false` |
@@ -60,7 +59,7 @@ If the user chose "now" for verify-\<app\>, run create-verification-skill as its
 | `verify`: `now`, `later` or `never` | `later` | `later` |
 | `verify_location`: `committed`, `untracked` or `per-user` | `committed` | `per-user` |
 
-The merge strategy itself comes from the repo: read `gh api repos/<owner>/<repo> --jq '{allow_merge_commit, allow_squash_merge, allow_rebase_merge}'` and branch protection when a skill needs it. A branch rule that requires linear history means no merge commits on PR branches, whatever the profile says.
+The merge strategy itself comes from the repo: read `gh api repos/<owner>/<repo> --jq '{allow_merge_commit, allow_squash_merge, allow_rebase_merge}'` and branch protection when a skill needs it. To update a PR branch, skills merge the base in and never rebase or force-push, so the branch keeps its history.
 
 ## Team mode
 
