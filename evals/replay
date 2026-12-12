@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 """Replay a past change with tstack under several models and harnesses,
 grade every build blind, and report grade, time, tokens and cost.
-
-  replay run <case-dir> [--run HARNESS:MODEL]... [--grader MODEL]
-             [--criteria FILE] [--timeout SECONDS] [--pass-env NAME]...
-  replay grade <out-dir> [--grader MODEL] [--pass-env NAME]...
-  replay report <out-dir>...
-
-evals/README.md describes the case format and where results go.
 """
 import argparse
 import concurrent.futures
@@ -40,7 +33,7 @@ CRITERIA_PROMPT = """Write the grading criteria for the ticket in ticket.md, the
 
 Builders will get this ticket and change the repo it names. A separate grader will later judge each build against your criteria by reading its diff and the output of the repo's tests. Write one criterion per thing the ticket asks for, including each acceptance item and each bound, plus any criterion a careful reviewer would add (tests for the change, no unrelated edits). Each must be checkable from a diff and test output.
 
-Write criteria.json in this folder: a JSON array of {{"id": "C1", "criterion": "<one sentence>"}}, ids C1, C2 and so on. Then reply done."""
+Write criteria.json in this folder: a JSON array of {"id": "C1", "criterion": "<one sentence>"}, ids C1, C2 and so on. Then reply done."""
 
 GRADE_PROMPT = """Grade each run of one ticket. This folder holds:
 
@@ -66,8 +59,8 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def git(*args, cwd=None, env=None, check=True):
-    return subprocess.run(["git", *args], cwd=cwd, env=env, check=check,
+def git(*args, cwd=None, env=None):
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
                           capture_output=True, text=True).stdout
 
 
@@ -100,23 +93,22 @@ def parse_runs(specs):
     return runs
 
 
-def source(repo, commits):
-    """A local git repo holding every commit in commits."""
-    if os.path.isabs(repo):
-        return repo
-    cache = CACHE / (repo.replace("/", "__") + ".git")
-    if not cache.exists():
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["gh", "repo", "clone", repo, str(cache), "--", "--bare", "-q"], check=True)
+def repo_with_commits(repo, commits):
+    local = os.path.isabs(repo)
+    path = Path(repo) if local else CACHE / (repo.replace("/", "__") + ".git")
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gh", "repo", "clone", repo, str(path), "--", "--bare", "-q"], check=True)
     for sha in commits:
-        if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=cache,
+        if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=path,
                           capture_output=True).returncode:
-            git("fetch", "-q", "origin", sha, cwd=cache)
-    return str(cache)
+            if local:
+                die(f"{repo} has no commit {sha}")
+            git("fetch", "-q", "origin", sha, cwd=path)
+    return str(path)
 
 
-def pristine(src, base, dest):
-    """A checkout of base that holds no history after it and no remote."""
+def checkout_base_only(src, base, dest):
     git("init", "-q", "-b", "main", str(dest))
     git("fetch", "-q", "--no-tags", src, base, cwd=dest)
     git("reset", "-q", "--hard", "FETCH_HEAD", cwd=dest)
@@ -142,8 +134,6 @@ def cleanup(sandbox):
 
 
 def clean_env(home, pass_env, **extra):
-    """Only what a harness needs, so no host token, agent socket or herdr
-    session reaches a build."""
     env = {k: os.environ[k] for k in HOST_ENV if k in os.environ}
     env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"), **extra)
     env.update({k: os.environ[k] for k in pass_env if k in os.environ})
@@ -191,7 +181,7 @@ def claude_usage(transcript):
     return tokens, result.get("total_cost_usd"), sorted(usage)
 
 
-def opencode_usage(sandbox, project, env):
+def opencode_usage(project, env):
     out = subprocess.run(["opencode", "stats", "--standalone", "--all", "--json"], cwd=project,
                          env=env, capture_output=True, text=True).stdout
     try:
@@ -236,13 +226,13 @@ def build(run, case, base_copy, run_dir, timeout, pass_env):
             tokens, cost, models = claude_usage(transcript)
             sessions = sandbox / ".claude/projects"
         else:
-            tokens, cost = opencode_usage(sandbox, project, env)
+            tokens, cost = opencode_usage(project, env)
             models = [run["model"]]
             sessions = sandbox / ".local/share/opencode"
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
-        patch, where = collect_change(project, case["base"])
+        patch, where = largest_change(project, case["base"])
         (run_dir / "diff.patch").write_text(patch)
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
         record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
@@ -263,9 +253,7 @@ def worktrees(project):
     return trees
 
 
-def collect_change(project, base):
-    """The builder's change, wherever it left it: the largest diff from base
-    among every worktree (committed or not) and every other branch."""
+def largest_change(project, base):
     trees = worktrees(project)
     candidates = []
     for tree in trees:
@@ -288,9 +276,7 @@ def collect_change(project, base):
     return patch, where if patch else None
 
 
-def check(case, base_copy, patch, out_file, timeout):
-    """Run the case's check command on base plus patch in a fresh copy and a
-    fresh HOME, so the output reflects the diff the grader reads."""
+def check_patched_copy(case, base_copy, patch, out_file, timeout):
     if not case.get("check"):
         out_file.write_text("no check command in case.json\n")
         return
@@ -319,7 +305,7 @@ def write_criteria(case, out, model, pass_env):
         shutil.rmtree(project)
         project.mkdir()
         (project / "ticket.md").write_text(case["ticket_text"])
-        cmd, extra = claude(model, CRITERIA_PROMPT.format(), ["--allowedTools", "Read,Write"], pass_env)
+        cmd, extra = claude(model, CRITERIA_PROMPT, ["--allowedTools", "Read,Write"], pass_env)
         with open(out / "grading/criteria-transcript.jsonl", "w") as t:
             subprocess.run(cmd, cwd=project, env=clean_env(sandbox, pass_env, **extra),
                            stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
@@ -336,7 +322,6 @@ def write_criteria(case, out, model, pass_env):
 
 
 def outside_reads(transcript, folder):
-    """Paths the grader's tool calls named outside its folder."""
     hits = set()
     for line in transcript.read_text().splitlines():
         try:
@@ -350,7 +335,7 @@ def outside_reads(transcript, folder):
                 continue
             for key in ("file_path", "path"):
                 p = item.get("input", {}).get(key)
-                if p and os.path.isabs(p) and not Path(p).resolve().is_relative_to(folder.resolve()):
+                if p and not (folder / p).resolve().is_relative_to(folder.resolve()):
                     hits.add(p)
     return sorted(hits)
 
@@ -358,9 +343,7 @@ def outside_reads(transcript, folder):
 def grade(out, model, pass_env):
     case = json.loads((out / "case.json").read_text())
     runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
-    order = runs[:]
-    random.shuffle(order)
-    key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in order}
+    key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in random.sample(runs, len(runs))}
     sandbox = launch(out / "grading", "grader-sandbox")
     try:
         folder = sandbox / "project"
@@ -420,6 +403,9 @@ def duration(seconds):
 
 
 def render(dirs, relative_to=None):
+    def link(path):
+        return os.path.relpath(path, relative_to) if relative_to else str(path)
+
     rows, details = [], []
     for out in dirs:
         out = Path(out).resolve()
@@ -429,8 +415,6 @@ def render(dirs, relative_to=None):
         for run_file in sorted((out / "runs").glob("*/run.json")):
             run = json.loads(run_file.read_text())
             g = grades["runs"].get(run["slug"], {})
-            rel = lambda name: os.path.relpath(run_file.parent / name, relative_to) if relative_to \
-                else str(run_file.parent / name)
             t = run.get("tokens")
             tokens_in = f"{t['input'] + t['cache_read'] + t['cache_write']:,}" if t else "n/a"
             tokens_out = f"{t['output']:,}" if t else "n/a"
@@ -439,7 +423,7 @@ def render(dirs, relative_to=None):
             rows.append(
                 f"| {case['name']} | {run['harness']} | {run['model']} | {grade_text} | {duration(run['seconds'])} "
                 f"| {tokens_in} | {tokens_out} "
-                f"| {cost} | [diff]({rel('diff.patch')}) [transcript]({rel('transcript.jsonl')}) [check]({rel('check.txt')}) |")
+                f"| {cost} | [diff]({link(run_file.parent / 'diff.patch')}) [transcript]({link(run_file.parent / 'transcript.jsonl')}) [check]({link(run_file.parent / 'check.txt')}) |")
             details.append(f"\n## {case['name']}: {run['harness']} {run['model']}: {grade_text}\n")
             if run.get("error"):
                 details.append(f"Build failed: {run['error']}\n")
@@ -487,11 +471,11 @@ def cmd_run(args):
     (out / "grading").mkdir()
     (out / "case.json").write_text(json.dumps(case, indent=2) + "\n")
     log(f"results: {out}")
-    src = source(case["repo"], [case["base"], case["shipped"]["commit"]])
+    src = repo_with_commits(case["repo"], [case["base"], case["shipped"]["commit"]])
     with tempfile.TemporaryDirectory() as tmp:
         base_copy = Path(tmp) / "base"
-        pristine(src, case["base"], base_copy)
-        check(case, base_copy, "", out / "base-check.txt", args.check_timeout)
+        checkout_base_only(src, case["base"], base_copy)
+        check_patched_copy(case, base_copy, "", out / "base-check.txt", args.check_timeout)
         for run in runs:
             (out / "runs" / run["slug"]).mkdir()
         with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
@@ -508,7 +492,7 @@ def cmd_run(args):
             patch = run_dir / "diff.patch"
             if not patch.exists():
                 patch.write_text("")
-            check(case, base_copy, patch.read_text(), run_dir / "check.txt", args.check_timeout)
+            check_patched_copy(case, base_copy, patch.read_text(), run_dir / "check.txt", args.check_timeout)
     (out / "shipped.patch").write_text(git("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")

@@ -1,5 +1,4 @@
 #!/usr/bin/env bats
-# evals/replay with stand-in claude and opencode binaries, so no model runs.
 
 setup() {
   load 'test_helper/common_setup'
@@ -176,4 +175,13 @@ out_dir() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"| demo | claude | haiku |"* ]]
   [[ "$output" == *"| demo-rewrite | claude | haiku |"* ]]
+}
+
+@test "replay: the report names a grader read outside its folder, relative or absolute" {
+  for peek in ../../runs/claude-haiku/run.json /etc/hostname; do
+    export EVALS_STUB_PEEK="$peek"
+    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_PEEK
+    [ "$status" -eq 0 ]
+    grep -qF "grader read outside its folder: $peek" "$(out_dir)/report.md"
+  done
 }

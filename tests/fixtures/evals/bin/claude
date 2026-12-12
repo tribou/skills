@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Stand-in for `claude -p` in tests/evals_replay.bats. It records what it was
-# given, acts out the builder, criteria writer or grader, and prints the
-# stream-json lines the runner reads.
 set -euo pipefail
 prompt="${*: -1}"
 # Tool lists take several values, so the real CLI reads a prompt only after --.
 [ "${*: -2:1}" = -- ] || { echo "prompt was read as a flag value" >&2; exit 1; }
+args="$*"
 model=unset
 while [ $# -gt 0 ]; do
   [ "$1" = --model ] && model="$2"
@@ -17,7 +15,7 @@ printf '%s' "$prompt" > "$log/prompt"
 printf '%s\n' "$model" > "$log/model"
 env > "$log/env"
 pwd > "$log/cwd"
-ps -o args= -p $$ > "$log/args" 2>/dev/null || true
+printf '%s\n' "$args" > "$log/args"
 case "$prompt" in
   /tstack*)
     role=builder
@@ -53,6 +51,8 @@ case "$prompt" in
   *) role=unknown ;;
 esac
 echo "$role" > "$log/role"
-printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"x"}}]}}'
+read_path=x
+[ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="$EVALS_STUB_PEEK"
+jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
 jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
   modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'

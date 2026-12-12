@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Stand-in for opencode in tests/evals_replay.bats: `run` acts out a build,
-# `stats` prints usage totals.
 set -euo pipefail
 cmd="$1"
 shift
