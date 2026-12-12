@@ -39,7 +39,7 @@ make_case() {
 }
 
 replay() {
-  run "$REPO/evals/replay" "$@" --pass-env EVALS_STUB_LOG
+  run "$REPO/evals/replay" "$@" --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG"
 }
 
 stub_dir() {
@@ -152,7 +152,7 @@ out_dir() {
 @test "replay: the change is found on a branch in a worktree the builder made" {
   for where in inside outside; do
     export EVALS_STUB_WORKTREE=$where
-    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_WORKTREE
+    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_WORKTREE
     [ "$status" -eq 0 ]
     out="$(out_dir)"
     grep -q '^+change from the builder' "$out/runs/claude-haiku/diff.patch"
@@ -181,7 +181,7 @@ out_dir() {
 @test "replay: the report names a grader read outside its sandbox, relative or absolute" {
   for peek in ../../runs/claude-haiku/run.json /etc/hostname; do
     export EVALS_STUB_PEEK="$peek"
-    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_PEEK
+    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
     [ "$status" -eq 0 ]
     grep -qF "grader read outside its sandbox: $peek" "$(out_dir)/report.md"
   done
@@ -189,7 +189,7 @@ out_dir() {
 
 @test "replay: a non-UTF-8 file in the change still reaches the diff and the check" {
   export EVALS_STUB_LATIN1=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_LATIN1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_LATIN1
   [ "$status" -eq 0 ]
   out="$(out_dir)"
   jq -e 'has("error") | not' "$out/runs/claude-haiku/run.json"
@@ -207,7 +207,7 @@ out_dir() {
 
 @test "replay: a grade that fails validation shows as an error, not the grader's own score" {
   export EVALS_STUB_BAD_GRADE=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_BAD_GRADE
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BAD_GRADE
   [ "$status" -eq 0 ]
   report="$(cat "$(out_dir)/report.md")"
   [[ "$report" == *"| demo | claude | haiku | error |"* ]]
@@ -216,7 +216,7 @@ out_dir() {
 
 @test "replay: a sandbox that cannot be removed is named, and the run keeps its record" {
   export EVALS_STUB_STUCK=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_STUCK
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_STUCK
   left="$(printf '%s\n' "$output" | sed -n 's/.*could not remove \([^ ;]*\).*/\1/p' | head -1)"
   [ -n "$left" ] && chmod -R u+w "$left" && rm -rf "$left"
   [ "$status" -eq 0 ]
@@ -226,7 +226,38 @@ out_dir() {
 
 @test "replay: the grader's own harness files are not reads outside its sandbox" {
   export EVALS_STUB_PEEK='$HOME/.claude/projects/p/tool-results/big.txt'
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_PEEK
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
   [ "$status" -eq 0 ]
   ! grep -q "outside its sandbox" "$(out_dir)/report.md"
+}
+
+@test "replay: a build that reads the host home outside its sandbox is flagged in the report" {
+  mkdir -p "$HOME/dotfiles"
+  export EVALS_STUB_BUILDER_PEEK="$HOME/dotfiles/bootstrap.sh"
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BUILDER_PEEK
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e --arg p "$EVALS_STUB_BUILDER_PEEK" '.read_outside_sandbox == [$p]' "$out/runs/claude-haiku/run.json"
+  grep -q "| demo | claude | haiku | void |" "$out/report.md"
+  grep -qF "read outside its sandbox: $EVALS_STUB_BUILDER_PEEK" "$out/report.md"
+}
+
+@test "replay: a clean build is not flagged, and the prompt keeps the builder in its checkout" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
+  grep -q "Don't look for this repo or this change anywhere else" "$(stub_dir builder)/prompt"
+}
+
+@test "replay: a build cannot read the host home outside its sandbox" {
+  [ "$("$REPO/evals/confine" --abi)" -ge 1 ] || skip "Landlock is not available on this kernel"
+  mkdir -p "$HOME/dotfiles"
+  echo shipped-answer > "$HOME/dotfiles/answer"
+  export EVALS_STUB_READ="$HOME/dotfiles/answer"
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_READ
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  [[ "$(cat "$b/read")" == *"Permission denied"* ]]
+  ! grep -q shipped-answer "$b/read"
+  jq -e '.confined == true' "$(out_dir)/runs/claude-haiku/run.json"
 }

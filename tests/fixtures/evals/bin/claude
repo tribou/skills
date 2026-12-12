@@ -24,6 +24,7 @@ case "$prompt" in
     git rev-list --all --count > "$log/commits"
     ls "$HOME/.claude/skills" > "$log/skills"
     readlink "$HOME/.claude/skills/tstack" > "$log/tstack-link"
+    [ -n "${EVALS_STUB_READ:-}" ] && { cat "$EVALS_STUB_READ" > "$log/read" 2>&1 || true; }
     case "${EVALS_STUB_WORKTREE:-}" in
       inside) git worktree add -q .worktrees/feat -b feat && cd .worktrees/feat ;;
       outside) git worktree add -q "$EVALS_STUB_LOG/feat" -b feat && cd "$EVALS_STUB_LOG/feat" ;;
@@ -60,6 +61,7 @@ esac
 echo "$role" > "$log/role"
 read_path=x
 [ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="${EVALS_STUB_PEEK//\$HOME/$HOME}"
+[ "$role" = builder ] && [ -n "${EVALS_STUB_BUILDER_PEEK:-}" ] && read_path="$EVALS_STUB_BUILDER_PEEK"
 jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
 jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
   modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'

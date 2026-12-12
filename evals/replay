@@ -4,6 +4,7 @@ grade every build blind, and report grade, time, tokens and cost.
 """
 import argparse
 import concurrent.futures
+import functools
 import json
 import os
 import random
@@ -19,6 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SANDBOX = REPO / ".claude/skills/verify-skills/scripts"
+CONFINE = REPO / "evals/confine"
 OUT_ROOT = Path(os.environ.get("TSTACK_EVALS_DIR", Path.home() / ".local/share/tstack/evals"))
 CACHE = Path(os.environ.get("TSTACK_EVALS_CACHE", Path.home() / ".cache/tstack/evals"))
 HARNESSES = ("claude", "opencode")
@@ -28,7 +30,7 @@ HOST_ENV = ("PATH", "TERM", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL")
 BUILD_PROMPT = """/tstack {ticket}
 
 ---
-This is an offline replay of a past ticket. The checkout has no GitHub remote and no GitHub login, and nobody will answer questions. Build and verify the change in this checkout and commit it. Skip every GitHub step: no push, pull request, issue comment or claim."""
+This is an offline replay of a past ticket. The checkout has no GitHub remote and no GitHub login, and nobody will answer questions. Build and verify the change in this checkout and commit it. Skip every GitHub step: no push, pull request, issue comment or claim. Work only in this checkout and your home folder. Don't look for this repo or this change anywhere else on this machine or online."""
 
 CRITERIA_PROMPT = """Write the grading criteria for the ticket in ticket.md, the only file in this folder.
 
@@ -160,6 +162,26 @@ def timed(cmd, cwd, env, stdout, stderr, timeout):
     return code, timed_out, round(time.monotonic() - start)
 
 
+@functools.cache
+def landlock():
+    return int(subprocess.run([str(CONFINE), "--abi"], capture_output=True, text=True, check=True).stdout)
+
+
+def confined(cmd, sandbox, allow):
+    """Wraps a harness so it can reach only its sandbox, this checkout and the
+    toolchain: a throwaway HOME alone did not stop a builder that searched
+    /home and copied a checkout of the shipped change."""
+    if not landlock():
+        return cmd
+    home = Path.home()
+    rw = [sandbox, *allow, os.path.realpath(sandbox / ".claude/.credentials.json")]
+    ro = [REPO, home / ".local/share/mise", home / ".local/share/claude"]
+    for d in filter(None, os.environ.get("PATH", "").split(":")):
+        ro += [d, os.path.realpath(d)]
+    flags = [a for p in rw for a in ("--rw", str(p))] + [a for p in ro for a in ("--ro", str(p))]
+    return [str(CONFINE), *flags, "--", *cmd]
+
+
 def claude(model, prompt, tools, pass_env):
     cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose"]
     extra = {} if "ANTHROPIC_API_KEY" in pass_env else {"ANTHROPIC_API_KEY": ""}
@@ -204,7 +226,7 @@ def opencode_usage(project, env):
     return tokens, stats.get("cost")
 
 
-def build(run, case, base_copy, run_dir, timeout, pass_env):
+def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
     sandbox = launch(run_dir, "sandbox")
     try:
         project = sandbox / "project"
@@ -227,7 +249,7 @@ def build(run, case, base_copy, run_dir, timeout, pass_env):
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
         with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
-            code, timed_out, seconds = timed(cmd, project, env, out, err, timeout)
+            code, timed_out, seconds = timed(confined(cmd, sandbox, allow), project, env, out, err, timeout)
         if run["harness"] == "claude":
             tokens, cost, models = claude_usage(transcript)
             sessions = sandbox / ".claude/projects"
@@ -238,14 +260,32 @@ def build(run, case, base_copy, run_dir, timeout, pass_env):
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
+        texts = [transcript.read_bytes()] + [f.read_bytes() for f in (run_dir / "sessions").rglob("*") if f.is_file()]
+        outside = host_reads(texts, sandbox)
         patch, where = largest_change(project, case["base"])
         (run_dir / "diff.patch").write_bytes(patch)
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
         record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
-                  "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where}
+                  "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where,
+                  "read_outside_sandbox": outside, "confined": bool(landlock())}
         (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     finally:
         cleanup(sandbox)
+
+
+def host_reads(texts, sandbox):
+    home = str(Path.home())
+    allowed = [str(REPO), str(sandbox), f"{home}/.local/share/mise", f"{home}/.local/share/claude",
+               f"{home}/.claude/.credentials.json"]
+    allowed += [p for p in os.environ.get("PATH", "").split(":") if p.startswith(home + "/")]
+    pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w+)/?[^\s\"'\\;,()]*")
+    hits = set()
+    for text in texts:
+        for path in pattern.findall(text.decode(errors="ignore")):
+            path = path.rstrip("/.")
+            if path and not any(path == a or path.startswith(a + "/") for a in allowed):
+                hits.add(path)
+    return sorted(hits)
 
 
 def worktrees(project):
@@ -304,7 +344,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
             out.write(f"\nexit {code}{' (timed out)' if timed_out else ''} after {seconds}s\n")
 
 
-def write_criteria(case, out, model, pass_env):
+def write_criteria(case, out, model, pass_env, allow):
     sandbox = launch(out / "grading", "criteria-sandbox")
     try:
         project = sandbox / "project"
@@ -313,7 +353,7 @@ def write_criteria(case, out, model, pass_env):
         (project / "ticket.md").write_text(case["ticket_text"])
         cmd, extra = claude(model, CRITERIA_PROMPT, ["--allowedTools", "Read,Write"], pass_env)
         with open(out / "grading/criteria-transcript.jsonl", "w") as t:
-            subprocess.run(cmd, cwd=project, env=clean_env(sandbox, pass_env, **extra),
+            subprocess.run(confined(cmd, sandbox, allow), cwd=project, env=clean_env(sandbox, pass_env, **extra),
                            stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
         try:
             criteria = json.loads((project / "criteria.json").read_text())
@@ -346,7 +386,7 @@ def outside_reads(transcript, folder):
     return sorted(hits)
 
 
-def grade(out, model, pass_env):
+def grade(out, model, pass_env, allow):
     case = json.loads((out / "case.json").read_text())
     runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
     key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in random.sample(runs, len(runs))}
@@ -368,7 +408,7 @@ def grade(out, model, pass_env):
         transcript = out / "grading/transcript.jsonl"
         log(f"grade: {len(key)} runs with {model}")
         with open(transcript, "w") as t:
-            subprocess.run(cmd, cwd=folder, env=clean_env(sandbox, pass_env, **extra),
+            subprocess.run(confined(cmd, sandbox, allow), cwd=folder, env=clean_env(sandbox, pass_env, **extra),
                            stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
         raw, graded = folder / "grades.json", {}
         if raw.exists():
@@ -427,11 +467,17 @@ def render(dirs, relative_to=None):
             tokens_out = f"{t['output']:,}" if t else "n/a"
             cost = "n/a" if run.get("cost_usd") is None else f"${run['cost_usd']:.2f}"
             grade_text = f"{g['score']}%" if "score" in g else ("error" if g else "not graded")
+            if run.get("read_outside_sandbox"):
+                grade_text = "void"
             rows.append(
                 f"| {case['name']} | {run['harness']} | {run['model']} | {grade_text} | {duration(run['seconds'])} "
                 f"| {tokens_in} | {tokens_out} "
                 f"| {cost} | [diff]({link(run_file.parent / 'diff.patch')}) [transcript]({link(run_file.parent / 'transcript.jsonl')}) [check]({link(run_file.parent / 'check.txt')}) |")
             details.append(f"\n## {case['name']}: {run['harness']} {run['model']}: {grade_text}\n")
+            if run.get("read_outside_sandbox"):
+                paths = run["read_outside_sandbox"]
+                details.append(f"This build read outside its sandbox: {', '.join(paths[:5])}"
+                               f"{f' and {len(paths) - 5} more' if len(paths) > 5 else ''}. Its grade is void.\n")
             if run.get("error"):
                 details.append(f"Build failed: {run['error']}\n")
             if run.get("timed_out") or run.get("exit"):
@@ -487,7 +533,7 @@ def cmd_run(args):
             (out / "runs" / run["slug"]).mkdir()
         with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
             jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
-                                args.timeout, args.pass_env): run for run in runs}
+                                args.timeout, args.pass_env, args.allow): run for run in runs}
             for job in concurrent.futures.as_completed(jobs):
                 if job.exception():
                     run = jobs[job]
@@ -504,15 +550,15 @@ def cmd_run(args):
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")
     else:
-        write_criteria(case, out, args.grader, args.pass_env)
-    grade(out, args.grader, args.pass_env)
+        write_criteria(case, out, args.grader, args.pass_env, args.allow)
+    grade(out, args.grader, args.pass_env, args.allow)
     report(out)
     print(out)
 
 
 def cmd_grade(args):
     out = Path(args.out).resolve()
-    grade(out, args.grader, args.pass_env)
+    grade(out, args.grader, args.pass_env, args.allow)
     report(out)
     print(out)
 
@@ -528,6 +574,8 @@ def main():
     shared.add_argument("--grader", default="opus", help="Claude Code model for the criteria writer and grader")
     shared.add_argument("--pass-env", action="append", default=[],
                         help="pass this host variable to every harness run, such as a provider key")
+    shared.add_argument("--allow", action="append", default=[],
+                        help="let every harness run read and write this path too")
     r = sub.add_parser("run", parents=[shared], help="build, check, grade and report one case")
     r.add_argument("case")
     r.add_argument("--run", action="append", help="HARNESS:MODEL; repeat it; overrides the case's runs")

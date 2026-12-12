@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Run a command that can reach only the paths it is given, plus the system
+folders any process needs, using Linux Landlock. No root needed.
+
+  confine [--rw PATH]... [--ro PATH]... -- COMMAND...
+  confine --abi    print the kernel's Landlock version, 0 when it has none
+"""
+import argparse
+import ctypes
+import os
+import shutil
+import struct
+import sys
+
+CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
+PR_SET_NO_NEW_PRIVS = 38
+RULE_PATH_BENEATH = 1
+EXECUTE, WRITE_FILE, READ_FILE, READ_DIR = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | 1 << 14
+READ = EXECUTE | READ_FILE | READ_DIR
+ABI_RIGHTS = {1: (1 << 13) - 1, 2: (1 << 14) - 1, 3: (1 << 15) - 1}
+SYSTEM_READ = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt",
+               "/proc", "/sys", "/run", "/snap", "/home/linuxbrew")
+SYSTEM_WRITE = ("/dev",)
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+
+
+def abi():
+    return max(libc.syscall(CREATE_RULESET, None, 0, 1), 0)
+
+
+def fail(what):
+    err = ctypes.get_errno()
+    sys.exit(f"confine: {what}: {os.strerror(err)}")
+
+
+def restrict(rw, ro):
+    version = abi()
+    if not version:
+        sys.exit("confine: this kernel has no Landlock")
+    handled = ABI_RIGHTS[min(version, 3)]
+    attr = struct.pack("QQ", handled, 0)
+    ruleset = libc.syscall(CREATE_RULESET, attr, len(attr), 0)
+    if ruleset < 0:
+        fail("create ruleset")
+    for paths, rights in ((ro, READ), (rw, handled)):
+        for path in paths:
+            if not os.path.exists(path):
+                continue
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            allowed = rights if os.path.isdir(path) else rights & FILE_ONLY
+            rule = struct.pack("=Qi", allowed & handled, fd)
+            if libc.syscall(ADD_RULE, ruleset, RULE_PATH_BENEATH, rule, 0):
+                fail(f"allow {path}")
+            os.close(fd)
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) or libc.syscall(RESTRICT_SELF, ruleset, 0):
+        fail("restrict")
+
+
+def main():
+    if sys.argv[1:] == ["--abi"]:
+        print(abi())
+        return
+    p = argparse.ArgumentParser(prog="confine", description=__doc__.split("\n\n")[0])
+    p.add_argument("--rw", action="append", default=[], help="read, write and run anything under PATH")
+    p.add_argument("--ro", action="append", default=[], help="read and run anything under PATH")
+    p.add_argument("command", nargs="+")
+    args = p.parse_args()
+    program = shutil.which(args.command[0])
+    if not program:
+        sys.exit(f"confine: {args.command[0]}: command not found")
+    restrict(list(SYSTEM_WRITE) + args.rw, list(SYSTEM_READ) + args.ro)
+    os.execv(program, args.command)
+
+
+if __name__ == "__main__":
+    main()

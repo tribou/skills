@@ -41,9 +41,11 @@ Each run gets its own throwaway `HOME` from verify-skills' `launch`, with this c
 - `DOCKER_HOST` points at a socket that doesn't exist, so a build can't use Docker. Docker runs as root: a build that uses it can read anything on the host, leave root-owned files the runner can't delete, and fill the disk. To allow it, set `DOCKER_HOST` on the host and pass `--pass-env DOCKER_HOST`.
 - Claude Code runs `claude -p` with permission prompts off and WebFetch and WebSearch turned off. It uses your Claude Code login.
 - opencode runs `opencode run --standalone` with webfetch and websearch denied. Without `--pass-env`, only models that need no key are reachable, such as `opencode/big-pickle`.
-- The prompt is `/tstack` followed by the ticket and a note that the run is offline and must not push or open a pull request.
+- The prompt is `/tstack` followed by the ticket and a note that the run is offline, must not push or open a pull request, and must not look for the repo or the change anywhere else.
 
-The builder runs as your user, so it could still read a path outside its `HOME` if it knew one, or fetch the live issue with `curl`. Nothing in the copy points it there.
+Every harness run, the builder, the criteria writer and the grader alike, goes through `evals/confine`, which uses Linux Landlock (no root needed). It can read, write and run files only in its sandbox, in `/dev`, and in paths given with `--allow`. It can read and run, but not change, this checkout, the toolchain (`~/.local/share/mise`, `~/.local/share/claude` and every folder on `PATH`) and the system folders (`/usr`, `/etc`, `/proc` and the like). The rest of your home folder, the repo cache, earlier results and other runs' sandboxes are out of reach. This matters: before confinement, one free model searched `/home` for a file from the ticket, found a checkout of the shipped change, and copied it. On a kernel without Landlock, runs go unconfined and `run.json` says `"confined": false`.
+
+As a second check, the runner scans each build's transcript and session files for paths under your home folder outside those allowed, and for other runs' sandboxes. A hit voids the run's grade, and the report lists the paths. Neither check stops a build from fetching the live issue over the network.
 
 All runs of a case build side by side. Each build has a two-hour limit (`--timeout`). A sandbox the runner can't remove is named in its output and left for you to delete.
 
