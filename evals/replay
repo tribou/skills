@@ -294,7 +294,7 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
         record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
                   "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where,
-                  "read_outside_sandbox": outside, "confined": bool(landlock())}
+                  "read_outside_sandbox": outside, "confined": landlock()}
         (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     finally:
         cleanup(sandbox)
