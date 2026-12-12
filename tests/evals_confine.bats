@@ -5,7 +5,7 @@ setup() {
   common_setup
   REPO="$(cd "$REPO_ROOT" && pwd -P)"
   abi="$("$REPO/evals/confine" --abi)"
-  [ "$abi" -ge 1 ] || skip "Landlock is not available on this kernel"
+  [ "$abi" -ge 4 ] || skip "this kernel has no Landlock 4"
   ROOT="$BATS_TEST_TMPDIR"
   mkdir -p "$ROOT/allowed" "$ROOT/readonly" "$ROOT/elsewhere"
   echo secret > "$ROOT/elsewhere/answer"
@@ -35,4 +35,27 @@ made" ]
   [ "$status" -ne 0 ]
   [[ "$output" == *"$ROOT/readonly/tool: Permission denied"* ]]
   [ "$(cat "$ROOT/readonly/tool")" = tool ]
+}
+
+@test "confine: a confined command cannot open a Unix socket, so it cannot ask an unconfined service to read for it" {
+  py="$(python3 -c 'import sys; print(sys.base_prefix)')"
+  run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket; socket.socket(socket.AF_UNIX)'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *PermissionError* ]]
+  run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket; socket.socket(socket.AF_INET); print("ok")'
+  [ "$output" = ok ]
+}
+
+@test "confine: a confined command connects over TCP only to the ports it is given" {
+  py="$(python3 -c 'import sys; print(sys.base_prefix)')"
+  python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(30)' > "$ROOT/port" &
+  listener=$!
+  until [ -s "$ROOT/port" ]; do :; done
+  port="$(cat "$ROOT/port")"
+  run "$REPO/evals/confine" --tcp 443 -- bash -c "exec 3<>/dev/tcp/127.0.0.1/$port"
+  blocked="$status $output"
+  run "$REPO/evals/confine" --tcp "$port" -- bash -c "exec 3<>/dev/tcp/127.0.0.1/$port && echo connected"
+  kill "$listener"
+  [[ "$blocked" == 1*"Permission denied"* ]]
+  [ "$output" = connected ]
 }

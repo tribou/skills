@@ -23,6 +23,17 @@ case "$cmd" in
     git commit -qm "feat: add feature"
     printf '%s\n' '{"type":"step_finish","part":{"cost":0,"tokens":{"input":5,"output":5}}}'
     ;;
+  serve)
+    log="${EVALS_STUB_LOG:?}/opencode-serve-$$"
+    mkdir -p "$log"
+    while [ $# -gt 0 ]; do
+      [ "$1" = --port ] && echo "$2" > "$log/port"
+      shift
+    done
+    printf '%s\n' "${OPENCODE_SERVER_PASSWORD:-}" > "$log/password"
+    echo $$ > "$log/pid"
+    exec sleep 600
+    ;;
   stats)
     printf '%s\n' '{"tokens":{"input":300,"output":70,"reasoning":5,"cache":{"read":900,"write":0}},"cost":0.5}'
     ;;

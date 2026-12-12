@@ -102,7 +102,11 @@ out_dir() {
   [ "$status" -eq 0 ]
   b="$(dirname "$(ls "$EVALS_STUB_LOG"/opencode-*/prompt)")"
   [ "$(cat "$b/model")" = opencode/big-pickle ]
-  grep -q -- "--standalone" "$b/args"
+  port="$(cat "$EVALS_STUB_LOG"/opencode-serve-*/port)"
+  grep -q -- "--server http://127.0.0.1:$port " "$b/args"
+  grep -q '^OPENCODE_PASSWORD=.' "$b/env"
+  [ "$(grep '^OPENCODE_PASSWORD=' "$b/env" | cut -d= -f2-)" = "$(cat "$EVALS_STUB_LOG"/opencode-serve-*/password)" ]
+  ! kill -0 "$(cat "$EVALS_STUB_LOG"/opencode-serve-*/pid)" 2>/dev/null
   jq -e '.permissions[] | select(.action == "webfetch" and .effect == "deny")' "$b/config.json"
 }
 
@@ -250,7 +254,7 @@ out_dir() {
 }
 
 @test "replay: a build cannot read the host home outside its sandbox" {
-  [ "$("$REPO/evals/confine" --abi)" -ge 1 ] || skip "Landlock is not available on this kernel"
+  [ "$("$REPO/evals/confine" --abi)" -ge 4 ] || skip "this kernel has no Landlock 4"
   mkdir -p "$HOME/dotfiles"
   echo shipped-answer > "$HOME/dotfiles/answer"
   export EVALS_STUB_READ="$HOME/dotfiles/answer"
@@ -260,4 +264,12 @@ out_dir() {
   [[ "$(cat "$b/read")" == *"Permission denied"* ]]
   ! grep -q shipped-answer "$b/read"
   jq -e '.confined == true' "$(out_dir)/runs/claude-haiku/run.json"
+}
+
+@test "replay: a build that reads a path given with --allow is not voided" {
+  mkdir -p "$HOME/.cache/shared"
+  export EVALS_STUB_BUILDER_PEEK="$HOME/.cache/shared/tool"
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --allow "$HOME/.cache/shared" --pass-env EVALS_STUB_BUILDER_PEEK
+  [ "$status" -eq 0 ]
+  jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
 }

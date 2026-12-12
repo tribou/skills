@@ -12,6 +12,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -164,10 +165,10 @@ def timed(cmd, cwd, env, stdout, stderr, timeout):
 
 @functools.cache
 def landlock():
-    return int(subprocess.run([str(CONFINE), "--abi"], capture_output=True, text=True, check=True).stdout)
+    return int(subprocess.run([str(CONFINE), "--abi"], capture_output=True, text=True, check=True).stdout) >= 4
 
 
-def confined(cmd, sandbox, allow):
+def confined(cmd, sandbox, allow, ports=()):
     """Wraps a harness so it can reach only its sandbox, this checkout and the
     toolchain: a throwaway HOME alone did not stop a builder that searched
     /home and copied a checkout of the shipped change."""
@@ -179,6 +180,7 @@ def confined(cmd, sandbox, allow):
     for d in filter(None, os.environ.get("PATH", "").split(":")):
         ro += [d, os.path.realpath(d)]
     flags = [a for p in rw for a in ("--rw", str(p))] + [a for p in ro for a in ("--ro", str(p))]
+    flags += [a for port in (443, 80, *ports) for a in ("--tcp", str(port))]
     return [str(CONFINE), *flags, "--", *cmd]
 
 
@@ -209,12 +211,34 @@ def claude_usage(transcript):
     return tokens, result.get("total_cost_usd"), sorted(usage)
 
 
-def opencode_usage(project, env):
-    out = subprocess.run(["opencode", "stats", "--standalone", "--all", "--json"], cwd=project,
-                         env=env, capture_output=True, text=True).stdout
+OPENCODE_BUILD = r"""
+opencode serve --hostname 127.0.0.1 --port "$1" > "$HOME/opencode-serve.log" 2>&1 &
+server=$!
+trap 'kill $server' EXIT
+url="http://127.0.0.1:$1"
+tries=0
+until opencode stats --server "$url" --json > /dev/null 2>&1; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 120 ] || { echo "opencode serve did not start" >&2; exit 1; }
+  sleep 0.5
+done
+opencode run --server "$url" --auto -m "$2" --format json --title replay "$3"
+code=$?
+opencode stats --server "$url" --all --json > "$HOME/opencode-stats.json"
+exit "$code"
+"""
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def opencode_usage(sandbox):
     try:
-        stats = json.loads(out)
-    except ValueError:
+        stats = json.loads((sandbox / "opencode-stats.json").read_text())
+    except (OSError, ValueError):
         return {}, None
     t = stats.get("tokens") or {}
     tokens = {
@@ -234,6 +258,7 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         shutil.copytree(base_copy, project, symlinks=True)
         prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
         (run_dir / "prompt.txt").write_text(prompt + "\n")
+        ports = []
         if run["harness"] == "claude":
             cmd, extra = claude(run["model"], prompt, [
                 "--permission-mode", "bypassPermissions",
@@ -243,25 +268,27 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
             config.parent.mkdir(parents=True, exist_ok=True)
             config.write_text(json.dumps({"permissions": [
                 {"action": a, "resource": "*", "effect": "deny"} for a in ("webfetch", "websearch")]}, indent=2))
-            cmd, extra = ["opencode", "run", "--standalone", "--auto", "-m", run["model"],
-                          "--format", "json", "--title", "replay", prompt], {}
+            port, password = free_port(), secrets.token_urlsafe(24)
+            cmd = ["bash", "-c", OPENCODE_BUILD, "opencode-build", str(port), run["model"], prompt]
+            extra = {"OPENCODE_SERVER_PASSWORD": password, "OPENCODE_PASSWORD": password}
+            ports = [port]
         env = clean_env(sandbox, pass_env, **extra)
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
         with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
-            code, timed_out, seconds = timed(confined(cmd, sandbox, allow), project, env, out, err, timeout)
+            code, timed_out, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout)
         if run["harness"] == "claude":
             tokens, cost, models = claude_usage(transcript)
             sessions = sandbox / ".claude/projects"
         else:
-            tokens, cost = opencode_usage(project, env)
+            tokens, cost = opencode_usage(sandbox)
             models = [run["model"]]
             sessions = sandbox / ".local/share/opencode"
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
         texts = [transcript.read_bytes()] + [f.read_bytes() for f in (run_dir / "sessions").rglob("*") if f.is_file()]
-        outside = host_reads(texts, sandbox)
+        outside = host_reads(texts, sandbox, allow)
         patch, where = largest_change(project, case["base"])
         (run_dir / "diff.patch").write_bytes(patch)
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
@@ -273,10 +300,10 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         cleanup(sandbox)
 
 
-def host_reads(texts, sandbox):
+def host_reads(texts, sandbox, allow):
     home = str(Path.home())
     allowed = [str(REPO), str(sandbox), f"{home}/.local/share/mise", f"{home}/.local/share/claude",
-               f"{home}/.claude/.credentials.json"]
+               f"{home}/.claude/.credentials.json", *(os.path.realpath(a) for a in allow)]
     allowed += [p for p in os.environ.get("PATH", "").split(":") if p.startswith(home + "/")]
     pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w+)/?[^\s\"'\\;,()]*")
     hits = set()
