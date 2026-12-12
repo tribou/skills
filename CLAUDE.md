@@ -8,6 +8,7 @@ Personal skills that work the same in Claude Code and opencode, with no plugin d
 - `vendor/<source>/<name>/`: upstream skills imported verbatim and not yet adapted. Nothing here is installed, and `npx skills` does not look here. A skill moves to `skills/` (with `git mv`) in the commit that adapts it.
 - `vendor/reference/`: upstream material kept only to read, such as pstack playbooks. It is never installed.
 - `.claude/skills/verify-skills/`: this repo's own verify skill, which proves a skill change in a throwaway `HOME` (see its SKILL.md). It is not installed, and `metadata.internal: true` keeps `npx skills` from exporting it. It changes only in its own PR, reviewed by the user.
+- `evals/`: `evals/replay` rebuilds a past change with tstack under several models and harnesses and grades each build blind (see its README). Cases from private repos and every result stay local.
 - `.agents/skills/<name>/`: third-party skills used unchanged, managed by `npx skills`. Add or update one with `scripts/npx-skills add <source> --skill <name> -y`, never with bare `npx skills`, so the lock stays in `third-party-skills.lock.json` and `npx skills add tribou/skills` keeps re-exporting the copy. A skill moves to `vendor/` and then `skills/` only once tstack needs to edit it.
 
 ## Provenance and licenses

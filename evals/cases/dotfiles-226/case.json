@@ -1,0 +1,17 @@
+{
+  "repo": "tribou/dotfiles",
+  "issue": 226,
+  "base": "30911844f0a1b71b112444e38b20ca1043e14534",
+  "ticket": "ticket.md",
+  "shipped": {
+    "pr": 228,
+    "commit": "fc4e3113c59203016639b9043990b320f71b8935"
+  },
+  "check": "just test-unit",
+  "runs": [
+    "claude:opus",
+    "claude:sonnet",
+    "opencode:opencode/big-pickle",
+    "opencode:opencode/deepseek-v4.1-flash-free"
+  ]
+}

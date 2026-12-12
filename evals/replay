@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+"""Replay a past change with tstack under several models and harnesses,
+grade every build blind, and report grade, time, tokens and cost.
+
+  replay run <case-dir> [--run HARNESS:MODEL]... [--grader MODEL]
+             [--criteria FILE] [--timeout SECONDS] [--pass-env NAME]...
+  replay grade <out-dir> [--grader MODEL] [--pass-env NAME]...
+  replay report <out-dir>...
+
+evals/README.md describes the case format and where results go.
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import random
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SANDBOX = REPO / ".claude/skills/verify-skills/scripts"
+OUT_ROOT = Path(os.environ.get("TSTACK_EVALS_DIR", Path.home() / ".local/share/tstack/evals"))
+CACHE = Path(os.environ.get("TSTACK_EVALS_CACHE", Path.home() / ".cache/tstack/evals"))
+HARNESSES = ("claude", "opencode")
+VERDICTS = {"met": 1.0, "partial": 0.5, "missed": 0.0}
+HOST_ENV = ("PATH", "TERM", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL")
+
+BUILD_PROMPT = """/tstack {ticket}
+
+---
+This is an offline replay of a past ticket. The checkout has no GitHub remote and no GitHub login, and nobody will answer questions. Build and verify the change in this checkout and commit it. Skip every GitHub step: no push, pull request, issue comment or claim."""
+
+CRITERIA_PROMPT = """Write the grading criteria for the ticket in ticket.md, the only file in this folder.
+
+Builders will get this ticket and change the repo it names. A separate grader will later judge each build against your criteria by reading its diff and the output of the repo's tests. Write one criterion per thing the ticket asks for, including each acceptance item and each bound, plus any criterion a careful reviewer would add (tests for the change, no unrelated edits). Each must be checkable from a diff and test output.
+
+Write criteria.json in this folder: a JSON array of {{"id": "C1", "criterion": "<one sentence>"}}, ids C1, C2 and so on. Then reply done."""
+
+GRADE_PROMPT = """Grade each run of one ticket. This folder holds:
+
+- ticket.md: the ticket every builder got.
+- criteria.json: the criteria to grade against, written from the ticket before any build.
+- shipped.patch: the change that shipped for this ticket. It is one good answer, not the only one.
+- base-check.txt: the check command's output before any change, so you can tell old failures from new ones.
+- runs/<id>/diff.patch: one build's change against the same base, and runs/<id>/check.txt: the check command's output with that change applied.
+
+Grade the runs in this order: {order}.
+
+Judge the change in diff.patch and the check output, not commit messages or what a builder claimed. Read only files in this folder. For every run and every criterion give a verdict (met, partial or missed), a reason a reviewer can confirm in a sentence or two, and evidence naming the file and the hunk or line that shows it.
+
+Write grades.json in this folder as {{"runs": [{{"id": "<id>", "summary": "<two sentences>", "criteria": [{{"id": "C1", "verdict": "met", "reason": "...", "evidence": "..."}}]}}]}}, then reply done."""
+
+
+def die(msg, code=2):
+    print(f"replay: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def git(*args, cwd=None, env=None, check=True):
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=check,
+                          capture_output=True, text=True).stdout
+
+
+def load_case(case_dir):
+    path = Path(case_dir) / "case.json"
+    if not path.is_file():
+        die(f"no case.json in {case_dir}")
+    case = json.loads(path.read_text())
+    missing = [k for k in ("repo", "base", "ticket") if not case.get(k)]
+    if not (case.get("shipped") or {}).get("commit"):
+        missing.append("shipped.commit")
+    if missing:
+        die(f"case.json is missing: {', '.join(missing)}")
+    case["name"] = Path(case_dir).resolve().name
+    case["ticket_text"] = (Path(case_dir) / case["ticket"]).read_text()
+    return case
+
+
+def parse_runs(specs):
+    runs, seen = [], {}
+    for spec in specs:
+        harness, _, model = spec.partition(":")
+        if harness not in HARNESSES or not model:
+            die(f"run must be HARNESS:MODEL with HARNESS one of {', '.join(HARNESSES)}: {spec}")
+        slug = f"{harness}-{model}".replace("/", "_").replace(":", "_")
+        seen[slug] = seen.get(slug, 0) + 1
+        if seen[slug] > 1:
+            slug = f"{slug}-{seen[slug]}"
+        runs.append({"harness": harness, "model": model, "slug": slug})
+    return runs
+
+
+def source(repo, commits):
+    """A local git repo holding every commit in commits."""
+    if os.path.isabs(repo):
+        return repo
+    cache = CACHE / (repo.replace("/", "__") + ".git")
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gh", "repo", "clone", repo, str(cache), "--", "--bare", "-q"], check=True)
+    for sha in commits:
+        if subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=cache,
+                          capture_output=True).returncode:
+            git("fetch", "-q", "origin", sha, cwd=cache)
+    return str(cache)
+
+
+def pristine(src, base, dest):
+    """A checkout of base that holds no history after it and no remote."""
+    git("init", "-q", "-b", "main", str(dest))
+    git("fetch", "-q", "--no-tags", src, base, cwd=dest)
+    git("reset", "-q", "--hard", "FETCH_HEAD", cwd=dest)
+    (dest / ".git/FETCH_HEAD").unlink()
+    git("config", "user.name", "tstack replay", cwd=dest)
+    git("config", "user.email", "replay@localhost", cwd=dest)
+    if (dest / ".gitmodules").exists():
+        git("submodule", "update", "--init", "--recursive", "-q", cwd=dest)
+
+
+def launch(evidence_dir, name):
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "VERIFY_EVIDENCE_DIR": str(evidence_dir)}
+    out = subprocess.run([str(SANDBOX / "launch"), name], env=env, check=True,
+                         capture_output=True, text=True).stdout
+    sandbox = Path(out.strip().splitlines()[-1])
+    (sandbox / "tmp").mkdir()
+    return sandbox
+
+
+def cleanup(sandbox):
+    subprocess.run([str(SANDBOX / "cleanup"), str(sandbox)], check=True, capture_output=True)
+
+
+def clean_env(home, pass_env, **extra):
+    """Only what a harness needs, so no host token, agent socket or herdr
+    session reaches a build."""
+    env = {k: os.environ[k] for k in HOST_ENV if k in os.environ}
+    env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"), **extra)
+    env.update({k: os.environ[k] for k in pass_env if k in os.environ})
+    return env
+
+
+def timed(cmd, cwd, env, stdout, stderr, timeout):
+    start = time.monotonic()
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                            stdout=stdout, stderr=stderr, start_new_session=True)
+    try:
+        code = proc.wait(timeout=timeout)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        code = proc.wait()
+        timed_out = True
+    return code, timed_out, round(time.monotonic() - start)
+
+
+def claude(model, prompt, tools, pass_env):
+    cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose"]
+    extra = {} if "ANTHROPIC_API_KEY" in pass_env else {"ANTHROPIC_API_KEY": ""}
+    return cmd + tools + ["--", prompt], extra
+
+
+def claude_usage(transcript):
+    result = None
+    for line in transcript.read_text().splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "result":
+            result = event
+    if not result:
+        return {}, None, []
+    usage = result.get("modelUsage") or {}
+    tokens = {
+        "input": sum(u.get("inputTokens", 0) for u in usage.values()),
+        "output": sum(u.get("outputTokens", 0) for u in usage.values()),
+        "cache_read": sum(u.get("cacheReadInputTokens", 0) for u in usage.values()),
+        "cache_write": sum(u.get("cacheCreationInputTokens", 0) for u in usage.values()),
+    }
+    return tokens, result.get("total_cost_usd"), sorted(usage)
+
+
+def opencode_usage(sandbox, project, env):
+    out = subprocess.run(["opencode", "stats", "--standalone", "--all", "--json"], cwd=project,
+                         env=env, capture_output=True, text=True).stdout
+    try:
+        stats = json.loads(out)
+    except ValueError:
+        return {}, None
+    t = stats.get("tokens") or {}
+    tokens = {
+        "input": t.get("input", 0),
+        "output": t.get("output", 0) + t.get("reasoning", 0),
+        "cache_read": (t.get("cache") or {}).get("read", 0),
+        "cache_write": (t.get("cache") or {}).get("write", 0),
+    }
+    return tokens, stats.get("cost")
+
+
+def build(run, case, base_copy, run_dir, timeout, pass_env):
+    sandbox = launch(run_dir, "sandbox")
+    try:
+        project = sandbox / "project"
+        shutil.rmtree(project)
+        shutil.copytree(base_copy, project, symlinks=True)
+        prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
+        (run_dir / "prompt.txt").write_text(prompt + "\n")
+        if run["harness"] == "claude":
+            cmd, extra = claude(run["model"], prompt, [
+                "--permission-mode", "bypassPermissions",
+                "--disallowedTools", "WebFetch,WebSearch"], pass_env)
+        else:
+            config = sandbox / ".config/opencode/opencode.json"
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text(json.dumps({"permissions": [
+                {"action": a, "resource": "*", "effect": "deny"} for a in ("webfetch", "websearch")]}, indent=2))
+            cmd, extra = ["opencode", "run", "--standalone", "--auto", "-m", run["model"],
+                          "--format", "json", "--title", "replay", prompt], {}
+        env = clean_env(sandbox, pass_env, **extra)
+        transcript = run_dir / "transcript.jsonl"
+        log(f"build {run['slug']}: started")
+        with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
+            code, timed_out, seconds = timed(cmd, project, env, out, err, timeout)
+        if run["harness"] == "claude":
+            tokens, cost, models = claude_usage(transcript)
+            sessions = sandbox / ".claude/projects"
+        else:
+            tokens, cost = opencode_usage(sandbox, project, env)
+            models = [run["model"]]
+            sessions = sandbox / ".local/share/opencode"
+        if sessions.exists():
+            shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
+                            ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
+        patch, where = collect_change(project, case["base"])
+        (run_dir / "diff.patch").write_text(patch)
+        log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
+        record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
+                  "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where}
+        (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
+    finally:
+        cleanup(sandbox)
+
+
+def worktrees(project):
+    trees, current = [], {}
+    for line in git("worktree", "list", "--porcelain", cwd=project).splitlines():
+        if line.startswith("worktree "):
+            current = {"path": Path(line[9:])}
+            trees.append(current)
+        elif line.startswith("branch "):
+            current["branch"] = line[7:]
+    return trees
+
+
+def collect_change(project, base):
+    """The builder's change, wherever it left it: the largest diff from base
+    among every worktree (committed or not) and every other branch."""
+    trees = worktrees(project)
+    candidates = []
+    for tree in trees:
+        path = tree["path"]
+        if not path.exists():
+            continue
+        nested = [f":(exclude){t['path'].relative_to(path)}" for t in trees
+                  if t["path"] != path and t["path"].is_relative_to(path)]
+        with tempfile.NamedTemporaryFile() as index:
+            env = {**os.environ, "GIT_INDEX_FILE": index.name}
+            git("read-tree", "HEAD", cwd=path, env=env)
+            git("add", "-A", "--", ".", *nested, cwd=path, env=env)
+            patch = git("diff", "--cached", "--binary", base, cwd=path, env=env)
+        candidates.append((patch, os.path.relpath(path, project.parent)))
+    checked_out = {t.get("branch") for t in trees}
+    for ref in git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=project).split():
+        if ref not in checked_out:
+            candidates.append((git("diff", "--binary", base, ref, cwd=project), ref))
+    patch, where = max(candidates, key=lambda c: len(c[0]))
+    return patch, where if patch else None
+
+
+def check(case, base_copy, patch, out_file, timeout):
+    """Run the case's check command on base plus patch in a fresh copy and a
+    fresh HOME, so the output reflects the diff the grader reads."""
+    if not case.get("check"):
+        out_file.write_text("no check command in case.json\n")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        tree, home = Path(tmp) / "tree", Path(tmp) / "home"
+        shutil.copytree(base_copy, tree, symlinks=True)
+        (home / "tmp").mkdir(parents=True)
+        with open(out_file, "w") as out:
+            if patch:
+                applied = subprocess.run(["git", "apply", "--binary", "-"], input=patch.encode(),
+                                         cwd=tree, stdout=out, stderr=subprocess.STDOUT)
+                if applied.returncode:
+                    out.write("\nthe diff did not apply to base; check not run\n")
+                    return
+            out.write(f"$ {case['check']}\n")
+            out.flush()
+            code, timed_out, seconds = timed(["bash", "-c", case["check"]], tree, clean_env(home, ()),
+                                             out, subprocess.STDOUT, timeout)
+            out.write(f"\nexit {code}{' (timed out)' if timed_out else ''} after {seconds}s\n")
+
+
+def write_criteria(case, out, model, pass_env):
+    sandbox = launch(out / "grading", "criteria-sandbox")
+    try:
+        project = sandbox / "project"
+        shutil.rmtree(project)
+        project.mkdir()
+        (project / "ticket.md").write_text(case["ticket_text"])
+        cmd, extra = claude(model, CRITERIA_PROMPT.format(), ["--allowedTools", "Read,Write"], pass_env)
+        with open(out / "grading/criteria-transcript.jsonl", "w") as t:
+            subprocess.run(cmd, cwd=project, env=clean_env(sandbox, pass_env, **extra),
+                           stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
+        try:
+            criteria = json.loads((project / "criteria.json").read_text())
+            usable = criteria and all(c.get("id") and c.get("criterion") for c in criteria)
+        except (OSError, ValueError, AttributeError):
+            usable = False
+        if not usable:
+            die(f"the criteria writer left no usable criteria.json; see {out}/grading/criteria-transcript.jsonl", 1)
+        (out / "criteria.json").write_text(json.dumps(criteria, indent=2) + "\n")
+    finally:
+        cleanup(sandbox)
+
+
+def outside_reads(transcript, folder):
+    """Paths the grader's tool calls named outside its folder."""
+    hits = set()
+    for line in transcript.read_text().splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") != "assistant":
+            continue
+        for item in event["message"].get("content", []):
+            if item.get("type") != "tool_use":
+                continue
+            for key in ("file_path", "path"):
+                p = item.get("input", {}).get(key)
+                if p and os.path.isabs(p) and not Path(p).resolve().is_relative_to(folder.resolve()):
+                    hits.add(p)
+    return sorted(hits)
+
+
+def grade(out, model, pass_env):
+    case = json.loads((out / "case.json").read_text())
+    runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
+    order = runs[:]
+    random.shuffle(order)
+    key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in order}
+    sandbox = launch(out / "grading", "grader-sandbox")
+    try:
+        folder = sandbox / "project"
+        shutil.rmtree(folder)
+        folder.mkdir()
+        (folder / "ticket.md").write_text(case["ticket_text"])
+        for name in ("criteria.json", "shipped.patch", "base-check.txt"):
+            shutil.copy(out / name, folder / name)
+        for anon, slug in key.items():
+            (folder / "runs" / anon).mkdir(parents=True)
+            for name in ("diff.patch", "check.txt"):
+                shutil.copy(out / "runs" / slug / name, folder / "runs" / anon / name)
+        prompt = GRADE_PROMPT.format(order=", ".join(key))
+        (out / "grading/prompt.txt").write_text(prompt + "\n")
+        cmd, extra = claude(model, prompt, ["--allowedTools", "Read,Glob,Grep,Write"], pass_env)
+        transcript = out / "grading/transcript.jsonl"
+        log(f"grade: {len(key)} runs with {model}")
+        with open(transcript, "w") as t:
+            subprocess.run(cmd, cwd=folder, env=clean_env(sandbox, pass_env, **extra),
+                           stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
+        raw, graded = folder / "grades.json", {}
+        if raw.exists():
+            shutil.copy(raw, out / "grading/raw-grades.json")
+            text = raw.read_text()
+            for anon, slug in key.items():
+                text = text.replace(anon, slug)
+            try:
+                graded = {g["id"]: g for g in json.loads(text)["runs"]}
+            except (ValueError, KeyError, TypeError):
+                log("grade: grades.json is not in the asked shape; see grading/raw-grades.json")
+        criteria = [c["id"] for c in json.loads((out / "criteria.json").read_text())]
+        grades = {}
+        for anon, slug in key.items():
+            grades[slug] = score(graded.get(slug), criteria) | {"anon_id": anon}
+        tokens, cost, _ = claude_usage(transcript)
+        result = {"grader": model, "order": list(key.values()), "grader_cost_usd": cost,
+                  "grader_tokens": tokens, "read_outside_folder": outside_reads(transcript, folder),
+                  "runs": grades}
+        (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
+    finally:
+        cleanup(sandbox)
+
+
+def score(entry, criteria):
+    if not entry:
+        return {"error": "the grader gave no grade for this run"}
+    verdicts = {c.get("id"): c for c in entry.get("criteria", [])}
+    missing = [c for c in criteria if verdicts.get(c, {}).get("verdict") not in VERDICTS]
+    if missing:
+        return {"error": f"no valid verdict for {', '.join(missing)}", **entry}
+    points = sum(VERDICTS[verdicts[c]["verdict"]] for c in criteria)
+    return {**entry, "score": round(100 * points / len(criteria))}
+
+
+def duration(seconds):
+    return f"{seconds // 60}m {seconds % 60:02d}s"
+
+
+def render(dirs, relative_to=None):
+    rows, details = [], []
+    for out in dirs:
+        out = Path(out).resolve()
+        case = json.loads((out / "case.json").read_text())
+        grading = out / "grading/grades.json"
+        grades = json.loads(grading.read_text()) if grading.exists() else {"runs": {}}
+        for run_file in sorted((out / "runs").glob("*/run.json")):
+            run = json.loads(run_file.read_text())
+            g = grades["runs"].get(run["slug"], {})
+            rel = lambda name: os.path.relpath(run_file.parent / name, relative_to) if relative_to \
+                else str(run_file.parent / name)
+            t = run.get("tokens")
+            tokens_in = f"{t['input'] + t['cache_read'] + t['cache_write']:,}" if t else "n/a"
+            tokens_out = f"{t['output']:,}" if t else "n/a"
+            cost = "n/a" if run.get("cost_usd") is None else f"${run['cost_usd']:.2f}"
+            grade_text = f"{g['score']}%" if "score" in g else ("error" if g else "not graded")
+            rows.append(
+                f"| {case['name']} | {run['harness']} | {run['model']} | {grade_text} | {duration(run['seconds'])} "
+                f"| {tokens_in} | {tokens_out} "
+                f"| {cost} | [diff]({rel('diff.patch')}) [transcript]({rel('transcript.jsonl')}) [check]({rel('check.txt')}) |")
+            details.append(f"\n## {case['name']}: {run['harness']} {run['model']}: {grade_text}\n")
+            if run.get("error"):
+                details.append(f"Build failed: {run['error']}\n")
+            if run.get("timed_out") or run.get("exit"):
+                details.append(f"Build exit {run['exit']}{', timed out' if run.get('timed_out') else ''}.\n")
+            if g.get("error"):
+                details.append(f"Grading error: {g['error']}\n")
+            if g.get("summary"):
+                details.append(f"{g['summary']}\n")
+            for c in g.get("criteria", []):
+                details.append(f"- {c.get('id')} {c.get('verdict')}: {c.get('reason')} ({c.get('evidence')})")
+        if grades.get("read_outside_folder"):
+            details.append(f"\nThe {case['name']} grader read outside its folder: {', '.join(grades['read_outside_folder'])}")
+    head = ["| case | harness | model | grade | time | tokens in | tokens out | cost | evidence |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    return "\n".join(head + rows + details) + "\n"
+
+
+def shipped_as(shipped):
+    return f"PR #{shipped['pr']}" if shipped.get("pr") else shipped["commit"][:12]
+
+
+def report(out):
+    case = json.loads((out / "case.json").read_text())
+    grades_file = out / "grading/grades.json"
+    grades = json.loads(grades_file.read_text()) if grades_file.exists() else {}
+    intro = (f"# Replay of {case['name']}\n\n{case['repo']} at {case['base'][:12]}, shipped as "
+             f"{shipped_as(case['shipped'])}. "
+             f"Graded by {grades.get('grader', 'nobody yet')} against [criteria.json](criteria.json). "
+             f"Cost is what the harness reported: Claude Code reports list price, even on a subscription.\n\n")
+    (out / "report.md").write_text(intro + render([out], relative_to=out))
+
+
+def cmd_run(args):
+    case = load_case(args.case)
+    if args.criteria and not Path(args.criteria).is_file():
+        die(f"no criteria file at {args.criteria}")
+    runs = parse_runs(args.run or case.get("runs") or [])
+    if not runs:
+        die("no runs: give --run HARNESS:MODEL or a runs list in case.json")
+    out = OUT_ROOT / case["name"] / time.strftime("%Y%m%d-%H%M%S")
+    while out.exists():
+        out = out.with_name(out.name + "-1")
+    (out / "runs").mkdir(parents=True)
+    (out / "grading").mkdir()
+    (out / "case.json").write_text(json.dumps(case, indent=2) + "\n")
+    log(f"results: {out}")
+    src = source(case["repo"], [case["base"], case["shipped"]["commit"]])
+    with tempfile.TemporaryDirectory() as tmp:
+        base_copy = Path(tmp) / "base"
+        pristine(src, case["base"], base_copy)
+        check(case, base_copy, "", out / "base-check.txt", args.check_timeout)
+        for run in runs:
+            (out / "runs" / run["slug"]).mkdir()
+        with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
+            jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
+                                args.timeout, args.pass_env): run for run in runs}
+            for job in concurrent.futures.as_completed(jobs):
+                if job.exception():
+                    run = jobs[job]
+                    log(f"build {run['slug']}: failed: {job.exception()}")
+                    (out / "runs" / run["slug"] / "run.json").write_text(json.dumps(
+                        {**run, "error": str(job.exception()), "seconds": 0}, indent=2) + "\n")
+        for run in runs:
+            run_dir = out / "runs" / run["slug"]
+            patch = run_dir / "diff.patch"
+            if not patch.exists():
+                patch.write_text("")
+            check(case, base_copy, patch.read_text(), run_dir / "check.txt", args.check_timeout)
+    (out / "shipped.patch").write_text(git("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
+    if args.criteria:
+        shutil.copy(args.criteria, out / "criteria.json")
+    else:
+        write_criteria(case, out, args.grader, args.pass_env)
+    grade(out, args.grader, args.pass_env)
+    report(out)
+    print(out)
+
+
+def cmd_grade(args):
+    out = Path(args.out).resolve()
+    grade(out, args.grader, args.pass_env)
+    report(out)
+    print(out)
+
+
+def cmd_report(args):
+    sys.stdout.write(render(args.out))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="replay", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--grader", default="opus", help="Claude Code model for the criteria writer and grader")
+    shared.add_argument("--pass-env", action="append", default=[],
+                        help="pass this host variable to every harness run, such as a provider key")
+    r = sub.add_parser("run", parents=[shared], help="build, check, grade and report one case")
+    r.add_argument("case")
+    r.add_argument("--run", action="append", help="HARNESS:MODEL; repeat it; overrides the case's runs")
+    r.add_argument("--criteria", help="grade against this criteria.json instead of writing new ones")
+    r.add_argument("--timeout", type=int, default=7200, help="seconds per build")
+    r.add_argument("--check-timeout", type=int, default=1800, help="seconds per check command")
+    r.set_defaults(func=cmd_run)
+    g = sub.add_parser("grade", parents=[shared], help="grade a finished run again")
+    g.add_argument("out")
+    g.set_defaults(func=cmd_grade)
+    rep = sub.add_parser("report", help="print one table across finished runs")
+    rep.add_argument("out", nargs="+")
+    rep.set_defaults(func=cmd_report)
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

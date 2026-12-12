@@ -74,7 +74,7 @@ out_dir() {
   grep -qx tstack "$b/skills"
   sandbox="$(sed -n 's/^HOME=//p' "$b/env")"
   [ "$sandbox" != "$HOME" ]
-  [ "$(readlink "$sandbox/.claude/skills/tstack")" = "$REPO/skills/tstack" ]
+  [ "$(cat "$b/tstack-link")" = "$REPO/skills/tstack" ]
   ! grep -q '^GH_TOKEN=' "$b/env"
   ! grep -q '^SSH_AUTH_SOCK=' "$b/env"
   ! grep -q '^HERDR_' "$b/env"
@@ -139,7 +139,8 @@ out_dir() {
   [[ "$report" == *"75%"* ]]
   [[ "$report" == *"\$0.25"* ]]
   [[ "$report" == *"\$0.50"* ]]
-  [[ "$report" == *"feature.txt added"* ]]
+  [[ "$report" == *"feature.txt added (runs/claude-haiku/diff.patch)"* ]]
+  ! [[ "$report" =~ run-[0-9a-f]{6} ]]
   for f in diff.patch transcript.jsonl check.txt; do
     [[ "$report" == *"runs/claude-haiku/$f"* ]]
   done
@@ -149,12 +150,14 @@ out_dir() {
 }
 
 @test "replay: the change is found on a branch in a worktree the builder made" {
-  export EVALS_STUB_WORKTREE=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_WORKTREE
-  [ "$status" -eq 0 ]
-  out="$(out_dir)"
-  grep -q '^+change from the builder' "$out/runs/claude-haiku/diff.patch"
-  grep -q "check-ran" "$out/runs/claude-haiku/check.txt"
+  for where in inside outside; do
+    export EVALS_STUB_WORKTREE=$where
+    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_WORKTREE
+    [ "$status" -eq 0 ]
+    out="$(out_dir)"
+    grep -q '^+change from the builder' "$out/runs/claude-haiku/diff.patch"
+    grep -q "check-ran" "$out/runs/claude-haiku/check.txt"
+  done
 }
 
 @test "replay: --criteria reuses a criteria file, and report joins two cases" {

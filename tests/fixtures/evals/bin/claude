@@ -4,6 +4,8 @@
 # stream-json lines the runner reads.
 set -euo pipefail
 prompt="${*: -1}"
+# Tool lists take several values, so the real CLI reads a prompt only after --.
+[ "${*: -2:1}" = -- ] || { echo "prompt was read as a flag value" >&2; exit 1; }
 model=unset
 while [ $# -gt 0 ]; do
   [ "$1" = --model ] && model="$2"
@@ -23,10 +25,11 @@ case "$prompt" in
     git remote > "$log/remotes"
     git rev-list --all --count > "$log/commits"
     ls "$HOME/.claude/skills" > "$log/skills"
-    if [ "${EVALS_STUB_WORKTREE:-}" = 1 ]; then
-      git worktree add -q .worktrees/feat -b feat
-      cd .worktrees/feat
-    fi
+    readlink "$HOME/.claude/skills/tstack" > "$log/tstack-link"
+    case "${EVALS_STUB_WORKTREE:-}" in
+      inside) git worktree add -q .worktrees/feat -b feat && cd .worktrees/feat ;;
+      outside) git worktree add -q "$EVALS_STUB_LOG/feat" -b feat && cd "$EVALS_STUB_LOG/feat" ;;
+    esac
     echo "change from the builder" > feature.txt
     git add feature.txt
     git commit -qm "feat: add feature"
@@ -43,7 +46,7 @@ case "$prompt" in
     for d in runs/*/; do
       jq -n --arg id "$(basename "$d")" \
         '{id: $id, summary: "looks fine", criteria: [
-          {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "diff.patch"},
+          {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "runs/\($id)/diff.patch"},
           {id: "C2", verdict: "partial", reason: "README untouched", evidence: "check.txt"}]}'
     done | jq -s '{runs: .}' > grades.json
     ;;

@@ -1,0 +1,66 @@
+# Replay evals
+
+`evals/replay` rebuilds a past change with tstack under each chosen model and harness, has a separate agent grade every build blind, and writes a report of grade, time, tokens and cost per model and harness. The results inform `skills/tstack-models/SKILL.md`.
+
+```bash
+evals/replay run evals/cases/dotfiles-226
+```
+
+It needs `git`, `python3`, `claude` with a Claude Code login, `opencode` for opencode runs, and `gh` with a login for a case on GitHub.
+
+## A case
+
+A case is a folder with `case.json` and the ticket text:
+
+```json
+{
+  "repo": "tribou/dotfiles",
+  "issue": 226,
+  "base": "<the commit just before the change was built>",
+  "ticket": "ticket.md",
+  "shipped": {"pr": 228, "commit": "<the commit that holds the shipped change>"},
+  "check": "just test-unit",
+  "runs": ["claude:opus", "claude:sonnet", "opencode:opencode/big-pickle"]
+}
+```
+
+- `repo` is a GitHub `owner/name`, public or private, or an absolute path to a local repo.
+- `ticket` is a file in the case folder. The builder gets its text, never the live issue.
+- `shipped.commit` is diffed against `base` to give the grader what shipped. `issue` and `shipped.pr` are only for people.
+- `check` runs in the repo after each build, and once on `base` so the grader can tell old failures from new ones.
+- `runs` lists `HARNESS:MODEL` pairs, with `claude` or `opencode` as the harness. `--run` on the command line replaces the list.
+
+A case from a private repo stays out of this repo. Keep it under `~/.config/tstack/evals/cases/` and pass its path.
+
+## What a build gets
+
+Each run gets its own throwaway `HOME` from verify-skills' `launch`, with this checkout's skills installed, and a fresh copy of the repo at `base`:
+
+- The copy holds no commit after `base` and has no remote.
+- The harness starts with a short list of host variables (`PATH`, `TERM`, `LANG`, `USER`), so no GitHub token, SSH agent or herdr session reaches it. `--pass-env NAME` adds one, such as a provider key for opencode.
+- Claude Code runs `claude -p` with permission prompts off and WebFetch and WebSearch turned off. It uses your Claude Code login.
+- opencode runs `opencode run --standalone` with webfetch and websearch denied. Without `--pass-env`, only models that need no key are reachable, such as `opencode/big-pickle`.
+- The prompt is `/tstack` followed by the ticket and a note that the run is offline and must not push or open a pull request.
+
+The builder runs as your user, so it could still read a path outside its `HOME` if it knew one, or fetch the live issue with `curl`. Nothing in the copy points it there.
+
+All runs of a case build side by side. Each build has a two-hour limit (`--timeout`).
+
+## Grading
+
+1. A criteria writer reads only the ticket and writes `criteria.json` before any grading. `--criteria FILE` reuses one instead.
+2. The grader gets one folder: the ticket, the criteria, `shipped.patch`, the check output on `base`, and one folder per run holding `diff.patch` and `check.txt`. Run folders have random names and come in shuffled order, so it can't tell which model or harness built which.
+3. It gives each criterion a verdict (met, partial or missed) with a reason and evidence. A run's grade is the share of points, with partial worth half.
+
+The diff is the builder's change wherever it left it: the largest difference from `base` in any worktree, committed or not, or on any branch. The check runs on `base` plus that diff in a fresh copy.
+
+Both agents run on Claude Code (`--grader`, Opus by default). If the grader reads a path outside its folder, the report names it.
+
+## Results
+
+Results go to `~/.local/share/tstack/evals/<case>/<time>/` (`TSTACK_EVALS_DIR` moves them): `report.md`, then per run `run.json`, `prompt.txt`, `transcript.jsonl`, the harness's session files, `diff.patch` and `check.txt`, and `grading/` with the grades and the grader's transcript. They stay local, because this repo is public.
+
+- `evals/replay grade <results>` grades a finished replay again.
+- `evals/replay report <results>...` prints one table across replays.
+
+To compare a ticket with a rewrite of it, make a second case folder with the rewritten ticket, run it with `--criteria` set to the first replay's `criteria.json`, then pass both results folders to `report`.
