@@ -55,7 +55,7 @@ All runs of a case build side by side. Each build has a two-hour limit (`--timeo
 
 The diff is the builder's change wherever it left it: the largest difference from `base` in any worktree, committed or not, or on any branch. The check runs on `base` plus that diff in a fresh copy.
 
-Both agents run on Claude Code (`--grader`, Opus by default). If the grader reads a path outside its folder, the report names it.
+Both agents run on Claude Code (`--grader`, Opus by default). If the grader reads a path outside its throwaway `HOME`, the report names it.
 
 ## Results
 

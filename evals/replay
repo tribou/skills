@@ -341,7 +341,7 @@ def outside_reads(transcript, folder):
                 continue
             for key in ("file_path", "path"):
                 p = item.get("input", {}).get(key)
-                if p and not (folder / p).resolve().is_relative_to(folder.resolve()):
+                if p and not (folder / p).resolve().is_relative_to(folder.parent.resolve()):
                     hits.add(p)
     return sorted(hits)
 
@@ -386,7 +386,7 @@ def grade(out, model, pass_env):
             grades[slug] = score(graded.get(slug), criteria) | {"anon_id": anon}
         tokens, cost, _ = claude_usage(transcript)
         result = {"grader": model, "order": list(key.values()), "grader_cost_usd": cost,
-                  "grader_tokens": tokens, "read_outside_folder": outside_reads(transcript, folder),
+                  "grader_tokens": tokens, "read_outside_sandbox": outside_reads(transcript, folder),
                   "runs": grades}
         (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
     finally:
@@ -442,8 +442,8 @@ def render(dirs, relative_to=None):
                 details.append(f"{g['summary']}\n")
             for c in g.get("criteria", []):
                 details.append(f"- {c.get('id')} {c.get('verdict')}: {c.get('reason')} ({c.get('evidence')})")
-        if grades.get("read_outside_folder"):
-            details.append(f"\nThe {case['name']} grader read outside its folder: {', '.join(grades['read_outside_folder'])}")
+        if grades.get("read_outside_sandbox"):
+            details.append(f"\nThe {case['name']} grader read outside its sandbox: {', '.join(grades['read_outside_sandbox'])}")
     head = ["| case | harness | model | grade | time | tokens in | tokens out | cost | evidence |",
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     return "\n".join(head + rows + details) + "\n"

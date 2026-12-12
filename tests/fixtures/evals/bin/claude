@@ -59,7 +59,7 @@ case "$prompt" in
 esac
 echo "$role" > "$log/role"
 read_path=x
-[ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="$EVALS_STUB_PEEK"
+[ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="${EVALS_STUB_PEEK//\$HOME/$HOME}"
 jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
 jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
   modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'

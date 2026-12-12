@@ -178,12 +178,12 @@ out_dir() {
   [[ "$output" == *"| demo-rewrite | claude | haiku |"* ]]
 }
 
-@test "replay: the report names a grader read outside its folder, relative or absolute" {
+@test "replay: the report names a grader read outside its sandbox, relative or absolute" {
   for peek in ../../runs/claude-haiku/run.json /etc/hostname; do
     export EVALS_STUB_PEEK="$peek"
     run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_PEEK
     [ "$status" -eq 0 ]
-    grep -qF "grader read outside its folder: $peek" "$(out_dir)/report.md"
+    grep -qF "grader read outside its sandbox: $peek" "$(out_dir)/report.md"
   done
 }
 
@@ -222,4 +222,11 @@ out_dir() {
   [ "$status" -eq 0 ]
   [ -n "$left" ]
   jq -e '(has("error") | not) and .tokens.input == 100' "$(out_dir)/runs/claude-haiku/run.json"
+}
+
+@test "replay: the grader's own harness files are not reads outside its sandbox" {
+  export EVALS_STUB_PEEK='$HOME/.claude/projects/p/tool-results/big.txt'
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --pass-env EVALS_STUB_PEEK
+  [ "$status" -eq 0 ]
+  ! grep -q "outside its sandbox" "$(out_dir)/report.md"
 }
