@@ -30,6 +30,8 @@ Every skill except `tstack` loads only when you type it. The ones you start:
 
 - `tstack: <task>` matches the task to a playbook and names the skills each step uses.
 - `/brainstorm-to-spec` turns an idea into a spec, saved after every answer.
+- `/ticket` writes a ticket, bug, investigation or project brief that product and engineering can both read: problem, outcome, checkable acceptance and bounds, with the how left to the team.
+- `/adr` records why a decision that is costly to reverse was made, using only the reasons and alternatives the source gives, and says so when a choice doesn't need one.
 - `/spec-to-build <spec>` builds specs in a fresh session, with no plan, and opens PRs after local review.
 - `/pr-steward` (or `/babysit`) follows a PR through conflicts, threads and CI to its ready check.
 - `/autopilot-full <spec>` builds and merges. It is the only skill that merges.
