@@ -70,6 +70,8 @@ Both agents use the case's `grader` (Claude Code Opus unless the case or `--grad
 
 Results go to `~/.local/share/tstack/evals/<case>/<time>/` (`TSTACK_EVALS_DIR` moves them): `report.md`, then per run `run.json`, `prompt.txt`, `transcript.jsonl`, the harness's session files, `diff.patch` and `check.txt`, and `grading/` with the grades and the grader's transcript. They stay local, because this repo is public.
 
+The report's `calls` column counts a build's model calls, and `peak context` is the largest single call: its input, cache read and cache write tokens. It shows how close a build came to the model's context window, which the token total hides. Claude Code reports each call in its transcript, and opencode in its session database. Where a harness reports no single call, the report shows `n/a`. `run.json` holds both as `model_calls` and `peak_context`, and the report's opening lines give the grader's.
+
 - `evals/replay grade <results>` grades a finished replay again.
 - `evals/replay report <results>...` prints one table across replays.
 

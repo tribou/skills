@@ -620,3 +620,30 @@ db.commit()' "$(host_db)"
   ! grep -rq stub- "$TSTACK_EVALS_DIR"
   grep -q "interrupted" "$BATS_TEST_TMPDIR/replay.log"
 }
+
+@test "replay: each build and the grader report their model calls and peak context, counting a Claude Code message once" {
+  EVALS_STUB_USAGE=1 replay run "$CASE" --run claude:haiku --pass-env EVALS_STUB_USAGE
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.model_calls == 2 and .peak_context == 2025' "$out/runs/claude-haiku/run.json"
+  jq -e '.grader_model_calls == 2 and .grader_peak_context == 2025' "$out/grading/grades.json"
+  grep -q "| demo | claude | haiku | 75% .* | 2 | 2,025 | \$0.25 |" "$out/report.md"
+  grep -q "The grader made 2 model calls, with a peak context of 2,025 tokens." "$out/report.md"
+  grep -q "| calls | peak context |" "$out/report.md"
+}
+
+@test "replay: an opencode build reports its model calls and peak context from its session database" {
+  EVALS_STUB_USAGE=1 replay run "$CASE" --run opencode:opencode/big-pickle --pass-env EVALS_STUB_USAGE --allow "$(python_prefix)"
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.model_calls == 3 and .peak_context == 2080' "$out/runs/opencode-opencode_big-pickle/run.json"
+}
+
+@test "replay: a harness that reports no per-call usage shows n/a, not a guess" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.model_calls == null and .peak_context == null' "$out/runs/claude-haiku/run.json"
+  grep -q "| demo | claude | haiku | .* | n/a | n/a | \$0.25 |" "$out/report.md"
+  grep -q "The grader's model calls and peak context are n/a: its harness did not report them." "$out/report.md"
+}

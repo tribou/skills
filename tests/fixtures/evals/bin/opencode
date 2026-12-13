@@ -29,6 +29,22 @@ case "$cmd" in
         exit
         ;;
     esac
+    if [ -n "${EVALS_STUB_USAGE:-}" ]; then
+      # opencode keeps each model call's tokens in its session database.
+      python3 - "$HOME/.local/share/opencode/opencode.db" <<'PY'
+import json, sqlite3, sys
+from pathlib import Path
+Path(sys.argv[1]).parent.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(sys.argv[1])
+db.execute("create table session_message (id text primary key, session_id text, type text, seq integer,"
+           " time_created integer, time_updated integer, data text)")
+calls = [("assistant", 100, 900, 0), ("user", None, None, None), ("assistant", 50, 2000, 30), ("compaction", 10, 0, 0)]
+for seq, (kind, i, r, w) in enumerate(calls):
+    data = {"tokens": {"input": i, "output": 5, "reasoning": 0, "cache": {"read": r, "write": w}}} if i is not None else {"text": "hi"}
+    db.execute("insert into session_message values (?, 's', ?, ?, 0, 0, ?)", (f"m{seq}", kind, seq, json.dumps(data)))
+db.commit()
+PY
+    fi
     echo "change from the builder" > feature.txt
     git add feature.txt
     git commit -qm "feat: add feature"

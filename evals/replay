@@ -607,6 +607,39 @@ def usage(spec, transcript, sandbox):
     return tokens, cost, [spec["model"]]
 
 
+def calls(spec, transcript, sandbox):
+    """Counts model calls and finds the peak context: the most input, cache read and cache write
+    tokens in one call. Both are None where the harness does not report each call."""
+    if spec["harness"] == "claude":
+        # stream-json repeats a message, with its usage, once per content block.
+        per_call = {}
+        for line in transcript.read_text(errors="ignore").splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            message = (event.get("message") or {}) if event.get("type") == "assistant" else {}
+            u = message.get("usage")
+            if u and message.get("id"):
+                per_call[message["id"]] = (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) \
+                    + (u.get("cache_creation_input_tokens") or 0)
+        sizes = list(per_call.values())
+    else:
+        sizes, db = [], opencode_db(sandbox)
+        if db.exists():
+            with sqlite_copy(db) as conn:
+                try:
+                    rows = conn.execute("select data from session_message").fetchall()
+                except sqlite3.DatabaseError:
+                    rows = []
+            for (data,) in rows:
+                t = json.loads(data).get("tokens")
+                if isinstance(t, dict):
+                    cache = t.get("cache") or {}
+                    sizes.append((t.get("input") or 0) + (cache.get("read") or 0) + (cache.get("write") or 0))
+    return {"model_calls": len(sizes), "peak_context": max(sizes)} if sizes else {"model_calls": None, "peak_context": None}
+
+
 def opencode_usage(sandbox):
     try:
         stats = json.loads((sandbox / "opencode-stats.json").read_text())
@@ -806,6 +839,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep, l
             code, stop, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout,
                                         lambda: live_tokens(run["harness"], transcript), cap)
         tokens, cost, models = usage(run, transcript, sandbox)
+        context = calls(run, transcript, sandbox)
         sessions = sandbox / (".claude/projects" if run["harness"] == "claude" else ".local/share/opencode")
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
@@ -817,7 +851,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep, l
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
         record = {**run, "exit": code, "timed_out": stop == "timeout", "stopped_at_cap": stop == "token cap",
                   "token_cap": cap, "seconds": seconds,
-                  "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where,
+                  "tokens": tokens, "cost_usd": cost, **context, "models_seen": models, "change_from": where,
                   "read_outside_sandbox": outside, "confined": landlock()}
         if gate:
             gate.give_back(sandbox)
@@ -1035,12 +1069,14 @@ def grade(out, grader, pass_env, allow, logins):
         for anon, slug in key.items():
             grades[slug] = score(graded.get(slug), criteria) | {"anon_id": anon}
         tokens, cost, _ = usage(grader, transcript, sandbox)
+        context = calls(grader, transcript, sandbox)
         if grader["harness"] == "claude":
             outside = outside_reads(transcript, folder)
         else:
             outside = host_reads([transcript.read_bytes()], sandbox, allow)
         result = {"grader": name, "order": list(key.values()), "grader_cost_usd": cost,
-                  "grader_tokens": tokens, "read_outside_sandbox": outside,
+                  "grader_tokens": tokens, **{f"grader_{k}": v for k, v in context.items()},
+                  "read_outside_sandbox": outside,
                   "runs": grades}
         (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
     finally:
@@ -1057,6 +1093,10 @@ def score(entry, criteria):
         return {**kept, "error": f"no valid verdict for {', '.join(missing)}"}
     points = sum(VERDICTS[verdicts[c]["verdict"]] for c in criteria)
     return {**entry, "score": round(100 * points / len(criteria))}
+
+
+def count(n):
+    return "n/a" if n is None else f"{n:,}"
 
 
 def duration(seconds):
@@ -1080,6 +1120,7 @@ def render(dirs, relative_to=None):
             tokens_in = f"{t['input'] + t['cache_read'] + t['cache_write']:,}" if t else "n/a"
             tokens_out = f"{t['output']:,}" if t else "n/a"
             cost = "n/a" if run.get("cost_usd") is None else f"${run['cost_usd']:.2f}"
+            n_calls, peak = (count(run.get(k)) for k in ("model_calls", "peak_context"))
             grade_text = f"{g['score']}%" if "score" in g else ("error" if g else "not graded")
             if run.get("read_outside_sandbox"):
                 grade_text = "void"
@@ -1087,7 +1128,7 @@ def render(dirs, relative_to=None):
                 grade_text += " (unconfined)"
             rows.append(
                 f"| {case['name']} | {run['harness']} | {run['model']} | {grade_text} | {duration(run['seconds'])} "
-                f"| {tokens_in} | {tokens_out} "
+                f"| {tokens_in} | {tokens_out} | {n_calls} | {peak} "
                 f"| {cost} | [diff]({link(run_file.parent / 'diff.patch')}) [transcript]({link(run_file.parent / 'transcript.jsonl')}) [check]({link(run_file.parent / 'check.txt')}) |")
             details.append(f"\n## {case['name']}: {run['harness']} {run['model']}: {grade_text}\n")
             if run.get("read_outside_sandbox"):
@@ -1110,13 +1151,22 @@ def render(dirs, relative_to=None):
                 details.append(f"- {c.get('id')} {c.get('verdict')}: {c.get('reason')} ({c.get('evidence')})")
         if grades.get("read_outside_sandbox"):
             details.append(f"\nThe {case['name']} grader read outside its sandbox: {', '.join(grades['read_outside_sandbox'])}")
-    head = ["| case | harness | model | grade | time | tokens in | tokens out | cost | evidence |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    head = ["| case | harness | model | grade | time | tokens in | tokens out | calls | peak context | cost | evidence |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     return "\n".join(head + rows + details) + "\n"
 
 
 def shipped_as(shipped):
     return f"PR #{shipped['pr']}" if shipped.get("pr") else shipped["commit"][:12]
+
+
+def grader_calls(grades):
+    if not grades:
+        return ""
+    if grades.get("grader_model_calls") is None:
+        return "The grader's model calls and peak context are n/a: its harness did not report them. "
+    return (f"The grader made {grades['grader_model_calls']:,} model calls, "
+            f"with a peak context of {grades['grader_peak_context']:,} tokens. ")
 
 
 def report(out):
@@ -1126,6 +1176,7 @@ def report(out):
     intro = (f"# Replay of {case['name']}\n\n{case['repo']} at {case['base'][:12]}, shipped as "
              f"{shipped_as(case['shipped'])}. "
              f"Graded by {grades.get('grader', 'nobody yet')} against [criteria.json](criteria.json). "
+             f"{grader_calls(grades)}"
              f"Cost is what the harness reported: Claude Code reports list price, even on a subscription.\n\n")
     (out / "report.md").write_text(intro + render([out], relative_to=out))
 

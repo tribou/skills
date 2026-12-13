@@ -80,6 +80,14 @@ read_path=x
 [ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="${EVALS_STUB_PEEK//\$HOME/$HOME}"
 [ "$role" = builder ] && [ -n "${EVALS_STUB_BUILDER_PEEK:-}" ] && read_path="$EVALS_STUB_BUILDER_PEEK"
 jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
+if [ -n "${EVALS_STUB_USAGE:-}" ]; then
+  # stream-json repeats a message, with its usage, once per content block.
+  for m in m1 m1 m2; do
+    if [ "$m" = m1 ]; then u='{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 10}'
+    else u='{"input_tokens": 20, "output_tokens": 5, "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 5}'; fi
+    jq -nc --arg id "$m" --argjson u "$u" '{type: "assistant", message: {id: $id, content: [], usage: $u}}'
+  done
+fi
 jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
   modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'
 if [ "$role" = builder ] && [ -n "${EVALS_STUB_SLOW:-}" ]; then
