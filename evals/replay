@@ -4,6 +4,8 @@ grade every build blind, and report grade, time, tokens and cost.
 """
 import argparse
 import concurrent.futures
+import contextlib
+import fcntl
 import functools
 import http.client
 import json
@@ -414,22 +416,55 @@ class DockerGate:
         return removed
 
 
+STOP = threading.Event()
+GRACE = 10
+
+
 def timed(cmd, cwd, env, stdout, stderr, timeout, spent=None, cap=None):
     start = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=stdout, stderr=stderr, start_new_session=True)
-    while True:
+    try:
+        while True:
+            try:
+                code = proc.wait(timeout=2)
+                end_group(proc)
+                return code, None, round(time.monotonic() - start)
+            except subprocess.TimeoutExpired:
+                if timeout and time.monotonic() - start > timeout:
+                    stop = "timeout"
+                elif cap and spent() > cap:
+                    stop = "token cap"
+                elif STOP.is_set():
+                    stop = "interrupted"
+                else:
+                    continue
+            return end_group(proc), stop, round(time.monotonic() - start)
+    except BaseException:
+        end_group(proc)
+        raise
+
+
+def end_group(proc):
+    """Ends whatever is left of a run's process group. SIGTERM comes first, with GRACE seconds to
+    exit, so an opencode server writing a refreshed login can finish before the runner reads it back."""
+    def alive():
         try:
-            return proc.wait(timeout=2), None, round(time.monotonic() - start)
-        except subprocess.TimeoutExpired:
-            if timeout and time.monotonic() - start > timeout:
-                stop = "timeout"
-            elif cap and spent() > cap:
-                stop = "token cap"
-            else:
-                continue
-        os.killpg(proc.pid, signal.SIGKILL)
-        return proc.wait(), stop, round(time.monotonic() - start)
+            os.killpg(proc.pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+    if proc.poll() is None or alive():
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGTERM)
+        deadline = time.monotonic() + GRACE
+        while (proc.poll() is None or alive()) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    return proc.wait()
 
 
 def live_tokens(harness, transcript):
@@ -586,7 +621,170 @@ def opencode_usage(sandbox):
     return tokens, stats.get("cost")
 
 
-def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
+def opencode_db(home):
+    return Path(home) / ".local/share/opencode/opencode.db"
+
+
+LOCKS = Path.home() / ".local/state/tstack/evals"
+OPENCODE_NAMES = ("opencode", ".opencode")
+
+
+class LoginRefused(Exception):
+    pass
+
+
+def host_opencode():
+    """Returns the pid of an opencode process, such as its background server, that runs with this
+    user's own HOME and so could refresh the login a run holds."""
+    data = str(opencode_db(Path.home()).parent.parent)
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            argv = (proc / "cmdline").read_bytes().split(b"\0")[:2]
+            if not any(Path(os.fsdecode(a)).stem in OPENCODE_NAMES for a in argv if a):
+                continue
+            env = dict(v.split(b"=", 1) for v in (proc / "environ").read_bytes().split(b"\0") if b"=" in v)
+        except OSError:
+            continue
+        home = os.fsdecode(env.get(b"HOME", b""))
+        used = os.fsdecode(env.get(b"XDG_DATA_HOME", b"")) or (home and f"{home.rstrip('/')}/.local/share")
+        if not used or used.rstrip("/") == data:
+            return int(proc.name)
+    return None
+
+
+class OpencodeLogins:
+    """Lends this user's own opencode logins named with --opencode-login, such as their ChatGPT sign-in,
+    to the opencode runs whose model uses them, since a run's throwaway HOME has none. OpenAI replaces
+    the refresh token on every refresh, so two copies of one login cannot both refresh: whichever
+    refreshes second is signed out. So a login is lent to one run at a time, across replays too, only
+    while no opencode runs with the user's own HOME, and a token the run refreshed goes straight back."""
+
+    def __init__(self, names):
+        self.names, self.tokens = set(names), set()
+        for name in self.names:
+            self.check(name)
+
+    def check(self, name):
+        """Reads the login fresh, from a copy of opencode's database, since opencode may have refreshed it."""
+        if pid := host_opencode():
+            raise LoginRefused(f"opencode is running with your own login (pid {pid}); quit it and stop its "
+                               "background server with: opencode service stop. Keep opencode closed while a "
+                               "replay lends your login, or both could refresh it and sign you out")
+        db, row, expired = opencode_db(Path.home()), None, set()
+        if db.exists():
+            with sqlite_copy(db) as conn:
+                row = conn.execute("select id, label, value from credential where integration_id = ? and active "
+                                   "order by time_updated desc", (name,)).fetchone()
+                try:
+                    for (value,) in conn.execute("select value from kv where key like '%:chatgpt-expired-clients'"):
+                        expired.update(json.loads(value))
+                except sqlite3.OperationalError:
+                    pass
+        if not row:
+            raise LoginRefused(f"your opencode has no login for {name}; sign in with: opencode auth login")
+        value = json.loads(row[2])
+        if (value.get("metadata") or {}).get("clientID") in expired:
+            raise LoginRefused(f"your opencode login for {name} has expired or was revoked; "
+                               "sign in again with: opencode auth login")
+        self.remember(value)
+        return {"id": row[0], "integrationID": name, "label": row[1], "value": value, "active": True}, row[2]
+
+    def remember(self, value):
+        self.tokens.update(v for k, v in value.items() if k in ("access", "refresh", "key") and isinstance(v, str) and v)
+
+    @contextlib.contextmanager
+    def lent(self, spec, sandbox):
+        name = spec["model"].split("/", 1)[0] if spec["harness"] == "opencode" else None
+        if name not in self.names:
+            yield
+            return
+        LOCKS.mkdir(parents=True, exist_ok=True)
+        with open(LOCKS / f"opencode-login-{name}.lock", "a") as lock:
+            waited = False
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not waited:
+                        log(f"opencode login {name}: another run is using it, so this one waits")
+                        waited = True
+                    if STOP.is_set():
+                        raise KeyboardInterrupt
+                    time.sleep(1)
+            if STOP.is_set():
+                raise KeyboardInterrupt
+            cred, lent_text = self.check(name)
+            try:
+                with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+                    json.dump([cred], f)
+                    f.flush()
+                    subprocess.run(["opencode", "auth", "import", "--standalone", f.name],
+                                   env=clean_env(sandbox, ()), check=True, capture_output=True)
+                yield
+            finally:
+                self.take_back(name, cred, lent_text, sandbox)
+
+    def take_back(self, name, cred, lent_text, sandbox):
+        """Saves a token the run refreshed to the user's opencode, then deletes every login from the
+        run's database before its session files are kept."""
+        db = opencode_db(sandbox)
+        if not db.exists():
+            return
+        with contextlib.closing(sqlite3.connect(db, timeout=30)) as conn:
+            row = conn.execute("select value from credential where id = ?", (cred["id"],)).fetchone()
+            if row and json.loads(row[0]) != cred["value"]:
+                self.remember(json.loads(row[0]))
+                self.give_back(name, cred["id"], lent_text, row[0])
+            conn.execute("pragma secure_delete = on")
+            conn.execute("delete from credential")
+            conn.commit()
+            conn.execute("vacuum")
+            conn.execute("pragma wal_checkpoint(truncate)")
+
+    def give_back(self, name, cred_id, lent_text, value):
+        """The run refreshed the login, so the token it was lent is spent. The new one replaces it in
+        one transaction, only if the user's row still holds exactly what was lent."""
+        with contextlib.closing(sqlite3.connect(opencode_db(Path.home()), timeout=30, isolation_level=None)) as conn:
+            conn.execute("begin immediate")
+            row = conn.execute("select value from credential where id = ?", (cred_id,)).fetchone()
+            if row and row[0] == lent_text:
+                conn.execute("update credential set value = ?, time_updated = ? where id = ?",
+                             (value, int(time.time() * 1000), cred_id))
+                conn.execute("commit")
+                log(f"opencode login {name}: the run refreshed it, so the new token was saved to your opencode")
+            else:
+                conn.execute("rollback")
+                log(f"opencode login {name}: your own login changed during the run, so it was left as it is "
+                    "and the run's newer token was dropped")
+
+    def scrub(self, folder):
+        """A run can print its own login, so the lent tokens are taken out of everything a replay keeps."""
+        tokens = [t.encode() for t in self.tokens]
+        if not tokens:
+            return
+        for f in sorted(Path(folder).rglob("*")):
+            if f.is_symlink() or not f.is_file():
+                continue
+            sqlite = is_sqlite(f) or f.name.endswith(SQLITE_SIDES)
+            texts = [f.read_bytes(), *(sqlite_texts(f) if sqlite and not f.name.endswith(SQLITE_SIDES) else [])]
+            if not any(t in text for t in tokens for text in texts):
+                continue
+            if sqlite:
+                f.unlink()
+                log(f"removed {f}: it held a lent opencode login")
+            else:
+                data = f.read_bytes()
+                for t in tokens:
+                    data = data.replace(t, b"[redacted]")
+                f.write_bytes(data)
+
+
+def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep, logins):
     sandbox = launch(run_dir, "sandbox")
     gate = None
     try:
@@ -603,7 +801,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
         env = clean_env(sandbox, pass_env, **extra)
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
-        with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
+        with logins.lent(run, sandbox), open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
             code, stop, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout,
                                         lambda: live_tokens(run["harness"], transcript), cap)
         tokens, cost, models = usage(run, transcript, sandbox)
@@ -630,31 +828,47 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
         cleanup(sandbox)
 
 
+SQLITE_SIDES = ("-wal", "-shm", "-journal")
+
+
+def is_sqlite(f):
+    with open(f, "rb") as fh:
+        return fh.read(16) == b"SQLite format 3\x00"
+
+
 def session_texts(folder):
+    texts = []
+    for f in sorted(Path(folder).rglob("*")) if Path(folder).exists() else []:
+        if f.is_file() and not f.name.endswith(SQLITE_SIDES):
+            texts.extend(sqlite_texts(f) if is_sqlite(f) else [f.read_bytes()])
+    return texts
+
+
+@contextlib.contextmanager
+def sqlite_copy(f):
+    """Opens a copy of a SQLite file and its sides, so reading it never changes the original."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for side in (f, *(f.with_name(f.name + s) for s in SQLITE_SIDES)):
+            if side.exists():
+                shutil.copy(side, tmp)
+        db = sqlite3.connect(Path(tmp) / f.name)
+        try:
+            yield db
+        finally:
+            db.close()
+
+
+def sqlite_texts(f):
     """SQLite splits long text across pages, which cuts paths short in the raw file, so its
     tables are read through SQLite, from a copy so the kept session files stay as the harness left them."""
     texts = []
-    for f in sorted(Path(folder).rglob("*")) if Path(folder).exists() else []:
-        if not f.is_file() or f.name.endswith(("-wal", "-shm", "-journal")):
-            continue
-        with open(f, "rb") as fh:
-            sqlite = fh.read(16) == b"SQLite format 3\x00"
-        if not sqlite:
+    with sqlite_copy(f) as db:
+        try:
+            for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():
+                for row in db.execute(f'select * from "{table}"'):
+                    texts.extend(v.encode() if isinstance(v, str) else v for v in row if isinstance(v, (str, bytes)))
+        except sqlite3.DatabaseError:
             texts.append(f.read_bytes())
-            continue
-        with tempfile.TemporaryDirectory() as tmp:
-            for side in (f, *(f.with_name(f.name + s) for s in ("-wal", "-shm", "-journal"))):
-                if side.exists():
-                    shutil.copy(side, tmp)
-            db = sqlite3.connect(Path(tmp) / f.name)
-            try:
-                for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():
-                    for row in db.execute(f'select * from "{table}"'):
-                        texts.extend(v.encode() if isinstance(v, str) else v for v in row if isinstance(v, (str, bytes)))
-            except sqlite3.DatabaseError:
-                texts.append(f.read_bytes())
-            finally:
-                db.close()
     return texts
 
 
@@ -738,7 +952,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
                     gate.close()
 
 
-def write_criteria(case, out, grader, pass_env, allow):
+def write_criteria(case, out, grader, pass_env, allow, logins):
     sandbox = launch(out / "grading", "criteria-sandbox")
     try:
         project = sandbox / "project"
@@ -746,7 +960,7 @@ def write_criteria(case, out, grader, pass_env, allow):
         project.mkdir()
         (project / "ticket.md").write_text(case["ticket_text"])
         cmd, extra, ports = harness_cmd(grader, "criteria", CRITERIA_PROMPT, sandbox, pass_env)
-        with open(out / "grading/criteria-transcript.jsonl", "w") as t:
+        with logins.lent(grader, sandbox), open(out / "grading/criteria-transcript.jsonl", "w") as t:
             timed(confined(cmd, sandbox, allow, ports), project, clean_env(sandbox, pass_env, **extra),
                   t, subprocess.DEVNULL, None)
         try:
@@ -780,7 +994,7 @@ def outside_reads(transcript, folder):
     return sorted(hits)
 
 
-def grade(out, grader, pass_env, allow):
+def grade(out, grader, pass_env, allow, logins):
     case = json.loads((out / "case.json").read_text())
     runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
     key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in random.sample(runs, len(runs))}
@@ -802,7 +1016,7 @@ def grade(out, grader, pass_env, allow):
         transcript = out / "grading/transcript.jsonl"
         name = f"{grader['harness']}:{grader['model']}"
         log(f"grade: {len(key)} runs with {name}")
-        with open(transcript, "w") as t:
+        with logins.lent(grader, sandbox), open(transcript, "w") as t:
             timed(confined(cmd, sandbox, allow, ports), folder, clean_env(sandbox, pass_env, **extra),
                   t, subprocess.DEVNULL, None)
         raw, graded = folder / "grades.json", {}
@@ -923,6 +1137,7 @@ def cmd_run(args):
     if not runs:
         die("no runs: give --run HARNESS:MODEL or a runs list in case.json")
     cap = args.max_tokens or case.get("max_tokens")
+    logins = OpencodeLogins(args.opencode_login)
     check_budget(runs, cap, args)
     out = OUT_ROOT / case["name"] / time.strftime("%Y%m%d-%H%M%S")
     while out.exists():
@@ -931,6 +1146,15 @@ def cmd_run(args):
     (out / "grading").mkdir()
     (out / "case.json").write_text(json.dumps(case, indent=2) + "\n")
     log(f"results: {out}")
+    try:
+        replay(args, case, runs, cap, out, logins)
+    finally:
+        logins.scrub(out)
+    report(out)
+    print(out)
+
+
+def replay(args, case, runs, cap, out, logins):
     src = repo_with_commits(case["repo"], [case["base"], case["shipped"]["commit"]])
     sweep = DockerSweep(docker) if (docker := docker_socket()) else None
     try:
@@ -942,13 +1166,18 @@ def cmd_run(args):
                 (out / "runs" / run["slug"]).mkdir()
             with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
                 jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
-                                    args.timeout, cap, args.pass_env, args.allow, sweep): run for run in runs}
-                for job in concurrent.futures.as_completed(jobs):
-                    if job.exception():
-                        run = jobs[job]
-                        log(f"build {run['slug']}: failed: {job.exception()}")
-                        (out / "runs" / run["slug"] / "run.json").write_text(json.dumps(
-                            {**run, "error": str(job.exception()), "seconds": 0}, indent=2) + "\n")
+                                    args.timeout, cap, args.pass_env, args.allow, sweep, logins): run for run in runs}
+                try:
+                    for job in concurrent.futures.as_completed(jobs):
+                        if job.exception():
+                            run = jobs[job]
+                            log(f"build {run['slug']}: failed: {job.exception()}")
+                            (out / "runs" / run["slug"] / "run.json").write_text(json.dumps(
+                                {**run, "error": str(job.exception()), "seconds": 0}, indent=2) + "\n")
+                except BaseException:
+                    # Ctrl-C reaches only this thread: the builds stop on their own and take back their logins.
+                    STOP.set()
+                    raise
             for run in runs:
                 run_dir = out / "runs" / run["slug"]
                 patch = run_dir / "diff.patch"
@@ -963,15 +1192,17 @@ def cmd_run(args):
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")
     else:
-        write_criteria(case, out, grader_of(args, case), args.pass_env, args.allow)
-    grade(out, grader_of(args, case), args.pass_env, args.allow)
-    report(out)
-    print(out)
+        write_criteria(case, out, grader_of(args, case), args.pass_env, args.allow, logins)
+    grade(out, grader_of(args, case), args.pass_env, args.allow, logins)
 
 
 def cmd_grade(args):
     out = Path(args.out).resolve()
-    grade(out, grader_of(args, json.loads((out / "case.json").read_text())), args.pass_env, args.allow)
+    logins = OpencodeLogins(args.opencode_login)
+    try:
+        grade(out, grader_of(args, json.loads((out / "case.json").read_text())), args.pass_env, args.allow, logins)
+    finally:
+        logins.scrub(out / "grading")
     report(out)
     print(out)
 
@@ -988,6 +1219,9 @@ def main():
                         "overrides the case's grader; default claude:opus")
     shared.add_argument("--pass-env", action="append", default=[],
                         help="pass this host variable to every harness run, such as a provider key")
+    shared.add_argument("--opencode-login", action="append", default=[], metavar="INTEGRATION",
+                        help="lend your own opencode login for this integration, such as openai, to the opencode runs whose model "
+                        "uses it, one run at a time; keep opencode closed meanwhile")
     shared.add_argument("--allow", action="append", default=[],
                         help="let every harness run read and write this path too")
     shared.add_argument("--yes", action="store_true", help="start without asking, even when uncapped or large")
@@ -1008,7 +1242,12 @@ def main():
     rep.add_argument("out", nargs="+")
     rep.set_defaults(func=cmd_report)
     args = p.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except LoginRefused as e:
+        die(str(e))
+    except KeyboardInterrupt:
+        die("interrupted: every run was stopped and any lent login was taken back", 130)
 
 
 if __name__ == "__main__":

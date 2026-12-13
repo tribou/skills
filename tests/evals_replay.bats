@@ -430,3 +430,182 @@ PY
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf "%s\n%s" "['$HOME/dotfiles/answer']" True)" ]
 }
+
+# The stand-in opencode reads its login with Python, so confined runs may read Python's own files.
+python_prefix() {
+  python3 -c 'import sys; print(sys.base_prefix)'
+}
+
+login_replay() {
+  replay "$@" --allow "$(python_prefix)"
+}
+
+host_db() {
+  printf '%s' "$HOME/.local/share/opencode/opencode.db"
+}
+
+# Writes a stand-in OpenAI login into this test's own opencode database, laid out the way opencode stores it.
+host_login() {
+  python3 - "$(host_db)" "$1" <<'PY'
+import json, sqlite3, sys
+from pathlib import Path
+Path(sys.argv[1]).parent.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(sys.argv[1])
+db.execute("pragma journal_mode = wal")
+db.execute("create table if not exists credential (id text primary key, integration_id text, label text not null,"
+           " value text not null, connector_id text, method_id text, active integer,"
+           " time_created integer not null, time_updated integer not null)")
+n = sys.argv[2]
+value = {"type": "oauth", "methodID": "chatgpt", "refresh": f"stub-refresh-token-{n}",
+         "access": f"stub-access-token-{n}", "expires": 1, "metadata": {"clientID": "oaiapp_stub"}}
+db.execute("insert or replace into credential values ('cred_1', 'openai', 'OpenAI', ?, null, null, 1, 0, 0)",
+           (json.dumps(value),))
+db.commit()
+PY
+}
+
+host_token() {
+  python3 -c 'import json, sqlite3, sys
+print(json.loads(sqlite3.connect(sys.argv[1]).execute("select value from credential").fetchone()[0])["refresh"])' "$(host_db)"
+}
+
+lent_logins() {
+  cat "$(dirname "$(grep -l "$1" "$EVALS_STUB_LOG"/opencode-*/prompt)")/logins"
+}
+
+@test "replay: --opencode-login lends your own opencode login to the opencode runs that use it, and keeps it out of the results" {
+  host_login 1
+  # An opencode with another HOME, such as another replay's run, cannot refresh your login.
+  HOME="$BATS_TEST_TMPDIR/elsewhere" bash -c 'exec -a opencode sleep 30' 3>&- &
+  other=$!
+  login_replay run "$CASE" --run opencode:openai/gpt-test --run claude:haiku --opencode-login openai
+  kill "$other"
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  [ "$(lent_logins '^/tstack')" = "openai stub-access-token-1" ]
+  ! grep -rq stub- "$out"
+  [ "$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from credential").fetchone()[0])' "$out/runs/opencode-openai_gpt-test/sessions/opencode.db")" = 0 ]
+  [ -s "$out/runs/opencode-openai_gpt-test/diff.patch" ]
+  [ "$(host_token)" = stub-refresh-token-1 ]
+  # No opencode ever ran with your own HOME.
+  [ ! -e "$HOME/.opencode-ran-here" ]
+}
+
+@test "replay: a lent login that a run refreshes goes back to your opencode at once, the next run gets it, and the token a run prints is redacted" {
+  host_login 1
+  jq '.grader = "opencode:openai/gpt-test"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  EVALS_STUB_REFRESH=1 login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai --pass-env EVALS_STUB_REFRESH
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  [ "$(lent_logins "Write the grading criteria")" = "openai stub-access-token-2" ]
+  [ "$(lent_logins "Grade each run")" = "openai stub-access-token-3" ]
+  ! grep -rq stub- "$out"
+  grep -q 'my token is \[redacted\]' "$out/runs/opencode-openai_gpt-test/transcript.jsonl"
+  [ "$(host_token)" = stub-refresh-token-4 ]
+  [[ "$output" == *"opencode login openai: the run refreshed it, so the new token was saved to your opencode"* ]]
+}
+
+@test "replay: each lent run gets your login as it is now, after your opencode changed it" {
+  host_login 1
+  jq '.grader = "opencode:openai/gpt-test"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  export EVALS_STUB_LOGIN_DB="$(host_db)"
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai --pass-env EVALS_STUB_LOGIN_DB --allow "$(dirname "$(host_db)")"
+  [ "$status" -eq 0 ]
+  [ "$(lent_logins '^/tstack')" = "openai stub-access-token-1" ]
+  [ "$(lent_logins "Write the grading criteria")" = "openai stub-access-token-again" ]
+}
+
+@test "replay: a refreshed token is not saved over a login that changed during the run" {
+  host_login 1
+  export EVALS_STUB_LOGIN_DB="$(host_db)"
+  EVALS_STUB_REFRESH=1 login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai --pass-env EVALS_STUB_REFRESH --pass-env EVALS_STUB_LOGIN_DB --allow "$(dirname "$(host_db)")"
+  [ "$status" -eq 0 ]
+  [ "$(host_token)" = stub-refresh-token-again ]
+  [[ "$output" == *"opencode login openai: your own login changed during the run, so it was left as it is"* ]]
+}
+
+@test "replay: runs that share a lent login take turns" {
+  host_login 1
+  login_replay run "$CASE" --run opencode:openai/gpt-a --run opencode:openai/gpt-b --opencode-login openai
+  [ "$status" -eq 0 ]
+  [ "$(cat "$EVALS_STUB_LOG"/opencode-*/logins | grep -c openai)" = 2 ]
+  [ ! -e "$EVALS_STUB_LOG/login-overlap" ]
+}
+
+@test "replay: a lent run waits while another replay's run holds the same login" {
+  host_login 1
+  lock="$HOME/.local/state/tstack/evals/opencode-login-openai.lock"
+  mkdir -p "$(dirname "$lock")"
+  python3 -c 'import fcntl, pathlib, sys, time
+f = open(sys.argv[1], "a")
+fcntl.flock(f, fcntl.LOCK_EX)
+pathlib.Path(sys.argv[2]).touch()
+time.sleep(4)' "$lock" "$BATS_TEST_TMPDIR/held" 3>&- &
+  until [ -e "$BATS_TEST_TMPDIR/held" ]; do sleep 0.1; done
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"opencode login openai: another run is using it, so this one waits"* ]]
+  [ "$(lent_logins '^/tstack')" = "openai stub-access-token-1" ]
+}
+
+@test "replay: --opencode-login names a login your opencode does not have" {
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"your opencode has no login for openai; sign in with: opencode auth login"* ]]
+}
+
+# opencode lists a ChatGPT client here once OpenAI refuses its refresh token, so lending it would only fail.
+@test "replay: a login that OpenAI already refused is not lent" {
+  host_login 1
+  python3 -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("create table kv (key text primary key, value text, time_created integer, time_updated integer)")
+db.execute("insert into kv values (?, ?, 0, 0)", ("plugin:006f0070:chatgpt-expired-clients", "[\"oaiapp_stub\"]"))
+db.commit()' "$(host_db)"
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"your opencode login for openai has expired or was revoked; sign in again with: opencode auth login"* ]]
+  ! ls "$EVALS_STUB_LOG"/opencode-*/logins
+}
+
+# Your opencode, or its background server, could refresh the token while a run holds it, and whichever refreshed second would be signed out.
+@test "replay: a login is not lent while your own opencode is running" {
+  host_login 1
+  bash -c 'exec -a opencode sleep 30' 3>&- &
+  mine=$!
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai
+  kill "$mine"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"opencode is running with your own login (pid $mine); quit it and stop its background server with: opencode service stop"* ]]
+  ! ls "$EVALS_STUB_LOG"/opencode-*/logins
+}
+
+@test "replay: a lent run past its timeout gets time to finish a refresh, and the new token is saved" {
+  host_login 1
+  EVALS_STUB_TERM_REFRESH=1 login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai --pass-env EVALS_STUB_TERM_REFRESH --timeout 2
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.timed_out == true' "$out/runs/opencode-openai_gpt-test/run.json"
+  [ "$(host_token)" = stub-refresh-token-2 ]
+  ! grep -rq stub- "$out"
+}
+
+@test "replay: Ctrl-C stops a lent run gently, saves its refreshed token and removes the login from the run" {
+  host_login 1
+  export EVALS_STUB_TERM_REFRESH=1
+  # A background job ignores SIGINT unless it is put back, as it is in a terminal.
+  python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$REPO/evals/replay" run "$CASE" --yes --run opencode:openai/gpt-test --opencode-login openai \
+    --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --allow "$(python_prefix)" --pass-env EVALS_STUB_TERM_REFRESH \
+    > "$BATS_TEST_TMPDIR/replay.log" 2>&1 3>&- &
+  pid=$!
+  for _ in $(seq 300); do [ -e "$EVALS_STUB_LOG/hanging" ] && break; sleep 0.1; done
+  [ -e "$EVALS_STUB_LOG/hanging" ]
+  kill -INT "$pid"
+  code=0
+  wait "$pid" || code=$?
+  [ "$code" -eq 130 ]
+  [ "$(host_token)" = stub-refresh-token-2 ]
+  ! grep -rq stub- "$TSTACK_EVALS_DIR"
+  grep -q "interrupted" "$BATS_TEST_TMPDIR/replay.log"
+}

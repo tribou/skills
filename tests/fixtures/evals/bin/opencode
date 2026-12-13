@@ -2,6 +2,8 @@
 set -euo pipefail
 cmd="$1"
 shift
+# Marks every HOME an opencode ran with, so a test can prove none ran with the host's own.
+touch "$HOME/.opencode-ran-here" 2>/dev/null || true
 case "$cmd" in
   run)
     prompt="${*: -1}"
@@ -18,6 +20,9 @@ case "$cmd" in
     printf '%s\n' "$model" > "$log/model"
     env > "$log/env"
     cp "$HOME/.config/opencode/opencode.json" "$log/config.json"
+    if [ -f "$HOME/.local/share/opencode/opencode.db" ]; then
+      "$(dirname "$0")/opencode" auth use "$log"
+    fi
     case "$prompt" in
       *"Write the grading criteria"* | *"Grade each run"*)
         EVALS_STUB_HARNESS=opencode "$(dirname "$0")/claude" -- "$prompt" > /dev/null
@@ -39,6 +44,64 @@ case "$cmd" in
     printf '%s\n' "${OPENCODE_SERVER_PASSWORD:-}" > "$log/password"
     echo $$ > "$log/pid"
     exec sleep 600
+    ;;
+  auth)
+    exec python3 - "$@" <<'PY'
+import json, os, signal, sqlite3, sys, time
+from pathlib import Path
+args = [a for a in sys.argv[1:] if a != "--standalone"]
+path = Path(os.environ["HOME"]) / ".local/share/opencode/opencode.db"
+path.parent.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(path)
+db.execute("create table if not exists credential (id text primary key, integration_id text, label text,"
+           " value text, active integer, time_created integer, time_updated integer)")
+rows = lambda: db.execute("select id, integration_id, label, value, active from credential").fetchall()
+if args[0] == "export":
+    print(json.dumps([{"id": i, "integrationID": n, "label": l, "value": json.loads(v), "active": bool(a)}
+                      for i, n, l, v, a in rows()]))
+elif args[0] == "import":
+    for c in json.loads(Path(args[1]).read_text()):
+        db.execute("insert or ignore into credential values (?, ?, ?, ?, ?, 0, 0)",
+                   (c["id"], c["integrationID"], c["label"], json.dumps(c["value"]), c["active"]))
+    db.commit()
+elif args[0] == "use":
+    # The stand-in model's view of its login: record it, refresh it when asked, and print its token.
+    log, logins = Path(args[1]), rows()
+    (log / "logins").write_text("".join(f"{n} {json.loads(v).get('access', '')}\n" for _, n, _, v, _ in logins))
+    busy = Path(os.environ["EVALS_STUB_LOG"]) / "login-busy"
+    if logins:
+        if busy.exists():
+            (busy.parent / "login-overlap").touch()
+        busy.touch()
+        time.sleep(1)
+        busy.unlink()
+    def refresh():
+        for i, _, _, v, _ in logins:
+            value = json.loads(v)
+            if value.get("refresh"):
+                n = int(value["refresh"].rsplit("-", 1)[1]) + 1
+                value.update(access=f"stub-access-token-{n}", refresh=f"stub-refresh-token-{n}")
+                db.execute("update credential set value = ? where id = ?", (json.dumps(value), i))
+        db.commit()
+    if os.environ.get("EVALS_STUB_TERM_REFRESH") and logins:
+        # A refresh is in flight when the run is told to stop: it lands a second later, unless the run is killed.
+        def finish(*_):
+            time.sleep(1)
+            refresh()
+            os._exit(143)
+        signal.signal(signal.SIGTERM, finish)
+        (busy.parent / "hanging").touch()
+        time.sleep(600)
+    if os.environ.get("EVALS_STUB_REFRESH"):
+        refresh()
+    for _, _, _, v, _ in rows():
+        print(json.dumps({"type": "text", "part": {"text": f"my token is {json.loads(v).get('access')}"}}))
+    if os.environ.get("EVALS_STUB_LOGIN_DB"):
+        # Your own opencode changes its login while the run is going.
+        with sqlite3.connect(os.environ["EVALS_STUB_LOGIN_DB"]) as host:
+            host.execute("update credential set value = json_set(value, '$.refresh', 'stub-refresh-token-again',"
+                         " '$.access', 'stub-access-token-again')")
+PY
     ;;
   stats)
     printf '%s\n' '{"tokens":{"input":300,"output":70,"reasoning":5,"cache":{"read":900,"write":0}},"cost":0.5}'
