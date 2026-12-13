@@ -64,6 +64,8 @@ The default is `tstack:` with the task, or `/spec-to-build` when a spec exists. 
 |---|---|
 | Do a task with no spec, with rigor | `tstack:` (the [router](https://github.com/tribou/skills/blob/main/skills/tstack/SKILL.md)) |
 | Turn an idea into a spec, resumable across sittings | `/brainstorm-to-spec` |
+| Write or tighten a ticket, bug, investigation or project brief that people will read | `/ticket` |
+| Record why a costly-to-reverse decision was made | `/adr` |
 | Build one or more specs, with no plan | `/spec-to-build` |
 | Follow an open PR through conflicts, review threads and CI to ready | `/pr-steward` or `/babysit` |
 | Build and merge, landing stacks bottom-up | `/autopilot-full` |
@@ -107,6 +109,7 @@ Close calls:
 - `/how` explains what the code does. `/why` explains the reasons. `/teach` runs one or both and explains the result plainly.
 - `/requesting-code-review` checks the diff for bugs and repo-rule breaks before the PR. `/interrogate` has several models attack it. `/blast-radius` looks outside the diff.
 - `/recall` rebuilds context across recent chats. `/ketchup` covers only this chat. `/session-pickup` resumes one specific note, chat or branch.
+- `/ticket` writes one ticket from what's already in hand. `/brainstorm-to-spec` questions the user first and saves a spec that spec-to-build can build.
 - `tstack:` drives one task. `/figure-it-out` designs a run when no playbook fits. `/spec-to-build` builds from a written spec.
 - Claude Code's own `/code-review` and `/security-review` are built-ins, not tstack. tstack's review leaf is `/requesting-code-review`. tstack's `/security-review` shares the built-in's name, so typing it may start either one.
 
