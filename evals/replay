@@ -61,12 +61,14 @@ Write grades.json in this folder as {{"runs": [{{"id": "<id>", "summary": "<two 
 
 
 def die(msg, code=2):
-    print(f"replay: {msg}", file=sys.stderr)
+    log(f"replay: {msg}")
     sys.exit(code)
 
 
 def log(msg):
-    print(msg, file=sys.stderr, flush=True)
+    # After SIGHUP the terminal is gone, and a failed write must not stop the cleanup.
+    with contextlib.suppress(OSError):
+        print(msg, file=sys.stderr, flush=True)
 
 
 def git_bytes(*args, cwd=None, env=None):
@@ -418,6 +420,40 @@ class DockerGate:
 
 STOP = threading.Event()
 GRACE = 10
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+SHIELDED, PENDING = set(), []
+
+
+class Stopped(KeyboardInterrupt):
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def on_stop(signum, frame):
+    """Ctrl-C, SIGTERM and SIGHUP all stop every run gently and take back any lent login.
+    A second signal only says the replay is still stopping."""
+    for sig in STOP_SIGNALS:
+        if signal.getsignal(sig) is on_stop:
+            signal.signal(sig, lambda *_: log("replay: still stopping the runs and taking back any lent login"))
+    STOP.set()
+    if threading.get_ident() in SHIELDED:
+        PENDING.append(signum)
+        return
+    raise Stopped(signum)
+
+
+@contextlib.contextmanager
+def shielded():
+    """Holds a stop signal back until the block ends, so taking back a login is never cut short."""
+    me = threading.get_ident()
+    SHIELDED.add(me)
+    try:
+        yield
+    finally:
+        SHIELDED.discard(me)
+        if PENDING and me == threading.main_thread().ident:
+            raise Stopped(PENDING.pop())
 
 
 def timed(cmd, cwd, env, stdout, stderr, timeout, spent=None, cap=None):
@@ -528,7 +564,7 @@ def confined(cmd, sandbox, allow, ports=()):
 
 
 def claude(model, prompt, tools, pass_env):
-    # --strict-mcp-config with no --mcp-config loads no MCP server: not your claude.ai connectors, not the repo's.
+    # --strict-mcp-config with no --mcp-config loads no MCP server from any config file, and drops account-synced skills.
     cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
     extra = {} if "ANTHROPIC_API_KEY" in pass_env else {"ANTHROPIC_API_KEY": ""}
     return cmd + tools + ["--", prompt], extra
@@ -660,17 +696,29 @@ def opencode_db(home):
 
 
 LOCKS = Path.home() / ".local/state/tstack/evals"
-OPENCODE_NAMES = ("opencode", ".opencode")
+OPENCODE_NAME = re.compile(r"\.?opencode\d*(\.exe)?")
 
 
 class LoginRefused(Exception):
     pass
 
 
+def opencode_binary():
+    """opencode's own binary, so a process started from it under any other name is found too.
+    A mise shim resolves to mise itself, so a binary not named like opencode is not used."""
+    found = shutil.which("opencode")
+    real = found and os.path.realpath(found)
+    return real if real and OPENCODE_NAME.fullmatch(Path(real).name) else None
+
+
 def host_opencode():
     """Returns the pid of an opencode process, such as its background server, that runs with this
-    user's own HOME and so could refresh the login a run holds."""
+    user's own HOME and so could refresh the login a run holds. A process counts as opencode when
+    it runs opencode's own binary under any name, or when its program or script is named like
+    opencode (opencode, opencode2, .opencode, opencode.exe), which also finds an older version
+    still running after an upgrade."""
     data = str(opencode_db(Path.home()).parent.parent)
+    own = opencode_binary()
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit() or int(proc.name) == os.getpid():
             continue
@@ -678,7 +726,12 @@ def host_opencode():
             if proc.stat().st_uid != os.getuid():
                 continue
             argv = (proc / "cmdline").read_bytes().split(b"\0")[:2]
-            if not any(Path(os.fsdecode(a)).stem in OPENCODE_NAMES for a in argv if a):
+            try:
+                exe = os.readlink(proc / "exe").removesuffix(" (deleted)")
+            except OSError:
+                exe = ""
+            names = [Path(os.fsdecode(a)).name for a in argv if a] + [Path(exe).name]
+            if not any(OPENCODE_NAME.fullmatch(n) for n in names) and not same_file(exe, own):
                 continue
             env = dict(v.split(b"=", 1) for v in (proc / "environ").read_bytes().split(b"\0") if b"=" in v)
         except OSError:
@@ -688,6 +741,13 @@ def host_opencode():
         if not used or used.rstrip("/") == data:
             return int(proc.name)
     return None
+
+
+def same_file(a, b):
+    try:
+        return bool(a and b) and os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 class OpencodeLogins:
@@ -761,7 +821,8 @@ class OpencodeLogins:
                                    env=clean_env(sandbox, ()), check=True, capture_output=True)
                 yield
             finally:
-                self.take_back(name, cred, lent_text, sandbox)
+                with shielded():
+                    self.take_back(name, cred, lent_text, sandbox)
 
     def take_back(self, name, cred, lent_text, sandbox):
         """Saves a token the run refreshed to the user's opencode, then deletes every login from the
@@ -1294,12 +1355,17 @@ def main():
     rep.add_argument("out", nargs="+")
     rep.set_defaults(func=cmd_report)
     args = p.parse_args()
+    for sig in STOP_SIGNALS:
+        # A signal ignored at start stays ignored, so nohup still keeps a replay going after a hangup.
+        if signal.getsignal(sig) is not signal.SIG_IGN:
+            signal.signal(sig, on_stop)
     try:
         args.func(args)
     except LoginRefused as e:
         die(str(e))
-    except KeyboardInterrupt:
-        die("interrupted: every run was stopped and any lent login was taken back", 130)
+    except KeyboardInterrupt as e:
+        die("stopped: every run was stopped and any lent login was taken back",
+            128 + getattr(e, "signum", signal.SIGINT))
 
 
 if __name__ == "__main__":

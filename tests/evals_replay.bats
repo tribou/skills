@@ -591,6 +591,36 @@ db.commit()' "$(host_db)"
   ! ls "$EVALS_STUB_LOG"/opencode-*/logins
 }
 
+@test "replay: a login is not lent while your own opencode runs under another name" {
+  host_login 1
+  # @opencode/cli installs one binary as both opencode and opencode2.
+  bash -c 'exec -a opencode2 sleep 30' 3>&- &
+  mine=$!
+  login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai
+  kill "$mine"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"opencode is running with your own login (pid $mine)"* ]]
+}
+
+@test "replay: the running-opencode check knows opencode's own binary under any name" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cp "$(command -v sleep)" "$BATS_TEST_TMPDIR/bin/opencode"
+  ln "$BATS_TEST_TMPDIR/bin/opencode" "$BATS_TEST_TMPDIR/bin/some-alias"
+  bash -c 'exec -a whatever "$1" 30' _ "$BATS_TEST_TMPDIR/bin/some-alias" 3>&- &
+  mine=$!
+  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 python3 - "$REPO/evals/replay" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+spec = importlib.util.spec_from_loader("replay", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+print(m.host_opencode())
+PY
+  kill "$mine"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$mine" ]
+}
+
 @test "replay: a lent run past its timeout gets time to finish a refresh, and the new token is saved" {
   host_login 1
   EVALS_STUB_TERM_REFRESH=1 login_replay run "$CASE" --run opencode:openai/gpt-test --opencode-login openai --pass-env EVALS_STUB_TERM_REFRESH --timeout 2
@@ -601,7 +631,9 @@ db.commit()' "$(host_db)"
   ! grep -rq stub- "$out"
 }
 
-@test "replay: Ctrl-C stops a lent run gently, saves its refreshed token and removes the login from the run" {
+# Signals a replay while a lent run is going, then checks that the run was stopped gently,
+# its refreshed token saved, and the login removed from everything the replay keeps.
+stop_lent_replay() {
   host_login 1
   export EVALS_STUB_TERM_REFRESH=1
   # A background job ignores SIGINT unless it is put back, as it is in a terminal.
@@ -612,13 +644,27 @@ db.commit()' "$(host_db)"
   pid=$!
   for _ in $(seq 300); do [ -e "$EVALS_STUB_LOG/hanging" ] && break; sleep 0.1; done
   [ -e "$EVALS_STUB_LOG/hanging" ]
-  kill -INT "$pid"
+  kill "-$1" "$pid"
   code=0
   wait "$pid" || code=$?
-  [ "$code" -eq 130 ]
+  [ "$code" -eq "$2" ]
   [ "$(host_token)" = stub-refresh-token-2 ]
   ! grep -rq stub- "$TSTACK_EVALS_DIR"
-  grep -q "interrupted" "$BATS_TEST_TMPDIR/replay.log"
+  grep -q "stopped: every run was stopped and any lent login was taken back" "$BATS_TEST_TMPDIR/replay.log"
+  # No process of the run outlives the replay.
+  ! pgrep -f "$EVALS_STUB_LOG" > /dev/null
+}
+
+@test "replay: Ctrl-C stops a lent run gently, saves its refreshed token and removes the login from the run" {
+  stop_lent_replay INT 130
+}
+
+@test "replay: SIGTERM, as from kill or a timeout wrapper, takes the same path as Ctrl-C" {
+  stop_lent_replay TERM 143
+}
+
+@test "replay: SIGHUP, as from a closed terminal, takes the same path as Ctrl-C" {
+  stop_lent_replay HUP 129
 }
 
 @test "replay: each build and the grader report their model calls and peak context, counting a Claude Code message once" {
