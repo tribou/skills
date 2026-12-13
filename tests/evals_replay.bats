@@ -693,3 +693,31 @@ stop_lent_replay() {
   grep -q "| demo | claude | haiku | .* | n/a | n/a | \$0.25 |" "$out/report.md"
   grep -q "The grader's model calls and peak context are n/a: its harness did not report them." "$out/report.md"
 }
+
+@test "replay: a stop signal that lands during the scrub waits until every kept file is clean" {
+  run env PYTHONDONTWRITEBYTECODE=1 python3 - "$REPO/evals/replay" "$BATS_TEST_TMPDIR/kept" <<'PY'
+import importlib.machinery, importlib.util, os, signal, sys, threading
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+spec = importlib.util.spec_from_loader("replay", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+for sig in m.STOP_SIGNALS:
+    signal.signal(sig, m.on_stop)
+out = Path(sys.argv[2])
+out.mkdir()
+for i in range(3000):
+    (out / f"f{i:04}.txt").write_text("transcript mentions stub-access-token-1\n")
+logins = m.OpencodeLogins([])
+logins.tokens = {"stub-access-token-1"}
+threading.Timer(0.05, os.kill, (os.getpid(), signal.SIGTERM)).start()
+try:
+    logins.scrub(out)
+    print("not stopped")
+except KeyboardInterrupt as e:
+    print(f"stopped by {e.signum}")
+print(sum(1 for f in out.iterdir() if b"stub-access-token-1" in f.read_bytes()))
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'stopped by 15\n0')" ]
+}

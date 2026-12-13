@@ -858,7 +858,12 @@ class OpencodeLogins:
                     "and the run's newer token was dropped")
 
     def scrub(self, folder):
-        """A run can print its own login, so the lent tokens are taken out of everything a replay keeps."""
+        """A run can print its own login, so the lent tokens are taken out of everything a replay keeps.
+        A stop signal waits until every file is clean."""
+        with shielded():
+            self.clean(folder)
+
+    def clean(self, folder):
         tokens = [t.encode() for t in self.tokens]
         if not tokens:
             return
