@@ -528,7 +528,8 @@ def confined(cmd, sandbox, allow, ports=()):
 
 
 def claude(model, prompt, tools, pass_env):
-    cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose"]
+    # --strict-mcp-config with no --mcp-config loads no MCP server: not your claude.ai connectors, not the repo's.
+    cmd = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
     extra = {} if "ANTHROPIC_API_KEY" in pass_env else {"ANTHROPIC_API_KEY": ""}
     return cmd + tools + ["--", prompt], extra
 

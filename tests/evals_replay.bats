@@ -98,6 +98,17 @@ out_dir() {
   grep -q -- "--disallowedTools WebFetch,WebSearch" "$b/args"
 }
 
+# Your claude.ai connectors and any MCP server in the case repo would each add tool definitions to every call.
+@test "replay: no claude run loads an MCP server, builder, criteria writer and grader alike" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  for role in builder criteria grader; do
+    d="$(stub_dir "$role")"
+    grep -q -- "--strict-mcp-config" "$d/args"
+    ! grep -qE -- "(^| )--mcp-config" "$d/args"
+  done
+}
+
 @test "replay: opencode builds on a private server with web tools denied" {
   replay run "$CASE" --run opencode:opencode/big-pickle
   [ "$status" -eq 0 ]
