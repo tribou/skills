@@ -56,6 +56,6 @@ Match the task to one playbook and read its file in `playbooks/` beside this fil
 | Improve one metric in a loop | `playbooks/hillclimb.md` |
 | Match baseline screenshots exactly | `playbooks/visual-parity.md` |
 
-Work that starts from a spec goes to **spec-to-build**. An idea with no spec yet goes to **brainstorm-to-spec**, which the user starts. Large or cross-cutting work, or a task no playbook fits, goes to **figure-it-out**.
+Writing or rewriting a ticket, issue, bug, investigation or project brief goes to **ticket**. Recording a decision that is costly to reverse goes to **adr**. Work that starts from a spec goes to **spec-to-build**. An idea with no spec yet goes to **brainstorm-to-spec**, which the user starts. Large or cross-cutting work, or a task no playbook fits, goes to **figure-it-out**.
 
 Unattended runs don't depend on this skill: spec-to-build, pr-steward and autopilot-full name the leaves they use.
