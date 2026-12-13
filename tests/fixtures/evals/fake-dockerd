@@ -58,7 +58,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path.endswith("/built:latest/json") or url.path.endswith("/yours:latest/json"):
             return self.reply(200, {"Id": "sha256:" + ("old" if "yours" in url.path else "new")})
         if url.path.endswith("/images/json"):
-            return self.reply(200, [{"Id": "sha256:old"}])
+            return self.reply(200, [] if "filters" in url.query else [{"Id": "sha256:old"}])
         if "/images/" in url.path and url.path.endswith("/json") and not url.path.endswith("/images/json"):
             return self.reply(404, {"message": "no such image"})
         self.reply(200, [])

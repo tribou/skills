@@ -366,6 +366,36 @@ out_dir() {
   [[ "$(cat "$b/compose-project")" == replay-* ]]
   jq -e 'select(.method == "DELETE" and (.path | startswith("/images/built:latest")))' "$BATS_TEST_TMPDIR/docker.log"
   ! jq -e 'select(.method == "DELETE" and (.path | contains("yours")))' "$BATS_TEST_TMPDIR/docker.log"
-  jq -e '.docker_removed.containers == 1 and .docker_removed.built_images == ["built:latest"]' \
-    "$(out_dir)/runs/claude-haiku/run.json"
+  ! jq -e 'select(.method == "DELETE" and (.path | contains("force=1")) and (.path | startswith("/images/")))' "$BATS_TEST_TMPDIR/docker.log"
+  jq -e '.docker_removed.containers == 1' "$(out_dir)/runs/claude-haiku/run.json"
+  jq -e '.built_images == ["built:latest"] and .pulled_images == ["busybox:latest"]' "$(out_dir)/docker.json"
+}
+
+@test "replay: the Docker gate serves only the runner's own user" {
+  sock="$BATS_TEST_TMPDIR/docker.sock"
+  python3 "$REPO/tests/fixtures/evals/fake-dockerd" "$sock" "$BATS_TEST_TMPDIR/docker.log" &
+  daemon=$!
+  until [ -S "$sock" ]; do sleep 0.1; done
+  run env PYTHONDONTWRITEBYTECODE=1 python3 - "$REPO/evals/replay" "$sock" <<'PY'
+import importlib.machinery, importlib.util, os, socket, sys
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+spec = importlib.util.spec_from_loader("replay", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+gate = m.DockerGate(sys.argv[2], m.DockerSweep(sys.argv[2]))
+c = socket.create_connection(("127.0.0.1", gate.port))
+print("mine", gate.peer_uid(c.getsockname()[1]) == os.getuid())
+print("stranger", gate.peer_uid(1) is None)
+PY
+  kill "$daemon"
+  [ "$output" = "$(printf 'mine True\nstranger True')" ]
+}
+
+@test "replay: a build that reads through a symlinked --allow path is not voided" {
+  mkdir -p "$HOME/real-shared"
+  ln -s "$HOME/real-shared" "$HOME/shared"
+  export EVALS_STUB_BUILDER_PEEK="$HOME/shared/tool"
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --allow "$HOME/shared" --pass-env EVALS_STUB_BUILDER_PEEK
+  [ "$status" -eq 0 ]
+  jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
 }

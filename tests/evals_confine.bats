@@ -37,12 +37,19 @@ made" ]
   [ "$(cat "$ROOT/readonly/tool")" = tool ]
 }
 
-@test "confine: a confined command cannot open a Unix socket, so it cannot ask an unconfined service to read for it" {
+@test "confine: a confined command cannot open a Unix or MPTCP socket, so it cannot ask an unconfined service to read for it" {
   py="$(python3 -c 'import sys; print(sys.base_prefix)')"
   run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket; socket.socket(socket.AF_UNIX)'
   [ "$status" -ne 0 ]
   [[ "$output" == *PermissionError* ]]
-  run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket; socket.socket(socket.AF_INET); print("ok")'
+  run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, 262)'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *PermissionError* ]]
+  run "$REPO/evals/confine" --ro "$py" -- python3 -c 'import socket
+socket.socket(socket.AF_INET)
+socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+socket.socket(socket.AF_NETLINK, socket.SOCK_RAW)
+print("ok")'
   [ "$output" = ok ]
 }
 

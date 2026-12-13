@@ -212,14 +212,42 @@ def copy_exact(reader, dst, n):
         n -= len(data)
 
 
+class DockerSweep:
+    """Images a replay pulls or builds with BuildKit carry no label, and parallel builds can share
+    them, so they are removed once, after every build and check, and only while each name still
+    points at an image this replay made."""
+
+    def __init__(self, path):
+        self.path, self.lock = path, threading.Lock()
+        self.before = {i["Id"] for i in docker_api(path, "GET", "/images/json?all=1")[1] or []}
+        self.made, self.pulled = {}, set()
+
+    def record(self, names):
+        for name in names:
+            status, image = docker_api(self.path, "GET", f"/images/{name}/json")
+            if status == 200 and image and image.get("Id") not in self.before:
+                with self.lock:
+                    self.made.setdefault(name, set()).add(image["Id"])
+
+    def finish(self, out):
+        removed = {"built_images": [], "pulled_images": []}
+        for name, ids in sorted(self.made.items()):
+            status, image = docker_api(self.path, "GET", f"/images/{name}/json")
+            if status == 200 and (image or {}).get("Id") in ids and docker_api(self.path, "DELETE", f"/images/{name}")[0] < 300:
+                removed["built_images"].append(name)
+        for name in sorted(self.pulled):
+            if docker_api(self.path, "DELETE", f"/images/{name}")[0] < 300:
+                removed["pulled_images"].append(name)
+        (out / "docker.json").write_text(json.dumps(removed, indent=2) + "\n")
+
+
 class DockerGate:
     """Lets a run use the host's Docker over a local TCP port, since a confined run cannot open
     the Docker socket, and labels what it creates so cleanup removes that and nothing of yours."""
 
-    def __init__(self, path):
-        self.path, self.label = path, secrets.token_hex(8)
-        self.pulled, self.built, self.used, self.removed = set(), set(), False, None
-        self.images_before, self.lock = None, threading.Lock()
+    def __init__(self, path, sweep):
+        self.path, self.sweep, self.label = path, sweep, secrets.token_hex(8)
+        self.used, self.removed = False, None
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         self.host = f"tcp://127.0.0.1:{self.port}"
@@ -228,16 +256,30 @@ class DockerGate:
     def accept(self):
         while True:
             try:
-                client, _ = self.server.accept()
+                client, (_, port) = self.server.accept()
             except OSError:
                 return
+            if self.peer_uid(port) != os.getuid():
+                client.close()
+                continue
             threading.Thread(target=self.serve, args=(client,), daemon=True).start()
 
+    def peer_uid(self, port):
+        """Loopback TCP lets any account connect, and Docker is root, so only the runner's own user
+        may use the gate."""
+        for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                rows = Path(table).read_text().splitlines()[1:]
+            except OSError:
+                continue
+            for row in rows:
+                fields = row.split()
+                if (int(fields[1].rsplit(":", 1)[1], 16), int(fields[2].rsplit(":", 1)[1], 16)) == (port, self.port):
+                    return int(fields[7])
+        return None
+
     def serve(self, client):
-        with self.lock:
-            if not self.used:
-                self.used = True
-                self.images_before = {i["Id"] for i in docker_api(self.path, "GET", "/images/json?all=1")[1] or []}
+        self.used = True
         with client, socket.socket(socket.AF_UNIX) as upstream:
             upstream.connect(self.path)
             answers = threading.Thread(target=relay, args=(upstream.recv, client))
@@ -246,8 +288,12 @@ class DockerGate:
             try:
                 while (step := self.forward(reader, upstream)) is True:
                     pass
-                buildkit = step and step.split(b"?")[0].endswith(b"/grpc")
-                relay(self.names_built(reader.read1) if buildkit else reader.read1, upstream)
+                if step and step.split(b"?")[0].endswith(b"/grpc"):
+                    names = set()
+                    relay(self.names_built(reader.read1, names), upstream)
+                    self.sweep.record(names)
+                else:
+                    relay(reader.read1, upstream)
             except OSError:
                 pass
             answers.join()
@@ -284,7 +330,7 @@ class DockerGate:
             copy_exact(reader, upstream, length)
         return target if "upgrade" in headers.get("connection", "").lower() else True
 
-    def names_built(self, read):
+    def names_built(self, read, names):
         """BuildKit builds over its own gRPC stream, where no label can be added, so this collects
         every protobuf string there that reads as an image name. close() removes only those that
         name an image made after the build started."""
@@ -298,7 +344,7 @@ class DockerGate:
                 ref = seen[i + 1:i + 1 + size]
                 if size > 1 and len(ref) == size and IMAGE_REF.fullmatch(ref):
                     name = ref.decode()
-                    self.built.add(name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest")
+                    names.add(name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest")
             tail = seen[-300:]
             return data
         return read_and_collect
@@ -329,7 +375,7 @@ class DockerGate:
         if "@" not in image and ":" not in image.rsplit("/", 1)[-1]:
             image = f"{image}:{params.get('tag') or 'latest'}"
         if docker_api(self.path, "GET", f"/images/{image}/json")[0] == 404:
-            self.pulled.add(image)
+            self.sweep.pulled.add(image)
 
     def give_back(self, folder):
         """Hands root-owned files a container left in folder back to the user, so it can be deleted."""
@@ -339,7 +385,7 @@ class DockerGate:
         image = "busybox:latest"
         if docker_api(self.path, "GET", f"/images/{image}/json")[0] == 404:
             docker_api(self.path, "POST", "/images/create?fromImage=busybox&tag=latest")
-            self.pulled.add(image)
+            self.sweep.pulled.add(image)
         status, made = docker_api(self.path, "POST", "/containers/create", {
             "Image": image, "Cmd": ["chown", "-R", f"{os.getuid()}:{os.getgid()}", "/s"],
             "HostConfig": {"Binds": [f"{folder}:/s"]}, "Labels": {DOCKER_LABEL: self.label}})
@@ -363,16 +409,6 @@ class DockerGate:
             for item in found:
                 docker_api(self.path, "DELETE", delete.format(item[key]))
             removed[kind] = len(found)
-        for image in self.pulled:
-            docker_api(self.path, "DELETE", f"/images/{image}")
-        removed["pulled_images"] = sorted(self.pulled)
-        built = []
-        for name in sorted(self.built):
-            status, image = docker_api(self.path, "GET", f"/images/{name}/json")
-            if status == 200 and image and image.get("Id") not in self.images_before:
-                docker_api(self.path, "DELETE", f"/images/{name}?force=1")
-                built.append(name)
-        removed["built_images"] = built
         self.removed = removed
         return removed
 
@@ -549,7 +585,7 @@ def opencode_usage(sandbox):
     return tokens, stats.get("cost")
 
 
-def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
+def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
     sandbox = launch(run_dir, "sandbox")
     gate = None
     try:
@@ -559,8 +595,8 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
         prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
         (run_dir / "prompt.txt").write_text(prompt + "\n")
         cmd, extra, ports = harness_cmd(run, "build", prompt, sandbox, pass_env)
-        if docker := docker_socket():
-            gate = DockerGate(docker)
+        if sweep:
+            gate = DockerGate(sweep.path, sweep)
             extra.update(DOCKER_HOST=gate.host, COMPOSE_PROJECT_NAME=f"replay-{gate.label}")
             ports = [*ports, gate.port]
         env = clean_env(sandbox, pass_env, **extra)
@@ -596,7 +632,8 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
 def host_reads(texts, sandbox, allow):
     home = str(Path.home())
     allowed = [str(REPO), str(sandbox), f"{home}/.local/share/mise", f"{home}/.local/share/claude",
-               f"{home}/.claude/.credentials.json", *(os.path.realpath(a) for a in allow)]
+               f"{home}/.claude/.credentials.json", *(os.path.abspath(a) for a in allow),
+               *(os.path.realpath(a) for a in allow)]
     allowed += [p for p in os.environ.get("PATH", "").split(":") if p.startswith(home + "/")]
     pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w{{6}}(?!\w))"
                          rf"/?[^\s\"'\\;,()\x00-\x1f]*")
@@ -643,7 +680,7 @@ def largest_change(project, base):
     return patch, where if patch else None
 
 
-def check_patched_copy(case, base_copy, patch, out_file, timeout):
+def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
     if not case.get("check"):
         out_file.write_text("no check command in case.json\n")
         return
@@ -660,7 +697,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
                     return
             out.write(f"$ {case['check']}\n")
             out.flush()
-            gate = DockerGate(docker) if (docker := docker_socket()) else None
+            gate = DockerGate(sweep.path, sweep) if sweep else None
             try:
                 env = clean_env(home, (), **({"DOCKER_HOST": gate.host, "COMPOSE_PROJECT_NAME": f"replay-{gate.label}"}
                                              if gate else {}))
@@ -866,27 +903,33 @@ def cmd_run(args):
     (out / "case.json").write_text(json.dumps(case, indent=2) + "\n")
     log(f"results: {out}")
     src = repo_with_commits(case["repo"], [case["base"], case["shipped"]["commit"]])
-    with tempfile.TemporaryDirectory() as tmp:
-        base_copy = Path(tmp) / "base"
-        checkout_base_only(src, case["base"], base_copy)
-        check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout)
-        for run in runs:
-            (out / "runs" / run["slug"]).mkdir()
-        with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
-            jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
-                                args.timeout, cap, args.pass_env, args.allow): run for run in runs}
-            for job in concurrent.futures.as_completed(jobs):
-                if job.exception():
-                    run = jobs[job]
-                    log(f"build {run['slug']}: failed: {job.exception()}")
-                    (out / "runs" / run["slug"] / "run.json").write_text(json.dumps(
-                        {**run, "error": str(job.exception()), "seconds": 0}, indent=2) + "\n")
-        for run in runs:
-            run_dir = out / "runs" / run["slug"]
-            patch = run_dir / "diff.patch"
-            if not patch.exists():
-                patch.write_bytes(b"")
-            check_patched_copy(case, base_copy, patch.read_bytes(), run_dir / "check.txt", args.check_timeout)
+    sweep = DockerSweep(docker) if (docker := docker_socket()) else None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            base_copy = Path(tmp) / "base"
+            checkout_base_only(src, case["base"], base_copy)
+            check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout, sweep)
+            for run in runs:
+                (out / "runs" / run["slug"]).mkdir()
+            with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
+                jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
+                                    args.timeout, cap, args.pass_env, args.allow, sweep): run for run in runs}
+                for job in concurrent.futures.as_completed(jobs):
+                    if job.exception():
+                        run = jobs[job]
+                        log(f"build {run['slug']}: failed: {job.exception()}")
+                        (out / "runs" / run["slug"] / "run.json").write_text(json.dumps(
+                            {**run, "error": str(job.exception()), "seconds": 0}, indent=2) + "\n")
+            for run in runs:
+                run_dir = out / "runs" / run["slug"]
+                patch = run_dir / "diff.patch"
+                if not patch.exists():
+                    patch.write_bytes(b"")
+                check_patched_copy(case, base_copy, patch.read_bytes(), run_dir / "check.txt",
+                                   args.check_timeout, sweep)
+    finally:
+        if sweep:
+            sweep.finish(out)
     (out / "shipped.patch").write_bytes(git_bytes("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")

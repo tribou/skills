@@ -33,7 +33,8 @@ case "$prompt" in
       curl -sf -X POST "$api/images/create?fromImage=busybox&tag=latest" > /dev/null
       exec 3<>"/dev/tcp/127.0.0.1/${DOCKER_HOST##*:}"
       printf 'POST /grpc HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n' >&3
-      printf '\x0aname\x0cbuilt:latest*\x05yours\x12\x07context' >&3
+      read -r _ <&3
+      printf '\x04name\x0cbuilt:latest*\x05yours\x12\x07context' >&3
       printf '%s\n' "$COMPOSE_PROJECT_NAME" > "$log/compose-project"
       exec 3>&-
     fi

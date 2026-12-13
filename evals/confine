@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a command that can reach only the paths it is given, plus the system
 folders any process needs, using Linux Landlock. No root needed. It also
-cannot open a Unix socket or connect over TCP except to the given ports, so it
+cannot open a Unix or MPTCP socket or connect over TCP except to the given ports, so it
 cannot ask an unconfined service (the systemd user bus, Docker, a local agent
 server) to read for it.
 
@@ -21,7 +21,9 @@ PR_SET_NO_NEW_PRIVS = 38
 RULE_PATH_BENEATH, RULE_NET_PORT = 1, 2
 NET_CONNECT_TCP = 1 << 1
 PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 22, 2
-AUDIT_ARCH_X86_64, X32_BIT, NR_SOCKET, NR_IO_URING_SETUP, AF_UNIX, EACCES = 0xC000003E, 0x40000000, 41, 425, 1, 13
+AUDIT_ARCH_X86_64, X32_BIT, NR_SOCKET, NR_IO_URING_SETUP, EACCES = 0xC000003E, 0x40000000, 41, 425, 13
+AF_INET, AF_INET6, AF_NETLINK = 2, 10, 16
+PLAIN_PROTOCOLS = (0, 1, 6, 17, 58)
 EXECUTE, WRITE_FILE, READ_FILE, READ_DIR, TRUNCATE = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 14
 HANDLED = (1 << 15) - 1
 FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE
@@ -49,24 +51,35 @@ class SockFprog(ctypes.Structure):
     _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_char_p)]
 
 
-def deny_unix_sockets():
+def allow_plain_sockets():
     ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
-    allow, deny = 0x7FFF0000, 0x00050000 | EACCES
     # x32 numbers and io_uring would let a process open a socket without the socket() call checked below.
+    # Only plain IPv4 and IPv6 sockets, which Landlock's port rule covers, and netlink are allowed.
+    # Unix sockets reach local services by path, and MPTCP slips past the port rule.
     program = [
-        (ld, 0, 0, 4),
-        (jeq, 0, 7, AUDIT_ARCH_X86_64),
-        (ld, 0, 0, 0),
-        (jge, 5, 0, X32_BIT),
-        (jeq, 4, 0, NR_IO_URING_SETUP),
-        (jeq, 0, 2, NR_SOCKET),
-        (ld, 0, 0, 16),
-        (jeq, 1, 0, AF_UNIX),
-        (ret, 0, 0, allow),
-        (ret, 0, 0, deny),
+        (ld, 4), (jeq, AUDIT_ARCH_X86_64, None, "deny"),
+        (ld, 0), (jge, X32_BIT, "deny", None), (jeq, NR_IO_URING_SETUP, "deny", None),
+        (jeq, NR_SOCKET, None, "allow"),
+        (ld, 16), (jeq, AF_NETLINK, "allow", None), (jeq, AF_INET, "proto", None), (jeq, AF_INET6, "proto", "deny"),
+        ("proto",), (ld, 32), *((jeq, p, "allow", None) for p in PLAIN_PROTOCOLS[:-1]),
+        (jeq, PLAIN_PROTOCOLS[-1], "allow", "deny"),
+        ("allow",), (ret, 0x7FFF0000),
+        ("deny",), (ret, 0x00050000 | EACCES),
     ]
-    code = b"".join(struct.pack("HBBI", *op) for op in program)
-    fprog = SockFprog(len(program), code)
+    labels, code = {}, []
+    for op in program:
+        if len(op) == 1:
+            labels[op[0]] = len(code)
+        else:
+            code.append(op)
+    packed = []
+    for i, op in enumerate(code):
+        if op[0] == jeq or op[0] == jge:
+            jt, jf = (0 if t is None else labels[t] - i - 1 for t in op[2:])
+            packed.append(struct.pack("HBBI", op[0], jt, jf, op[1]))
+        else:
+            packed.append(struct.pack("HBBI", op[0], 0, 0, op[1]))
+    fprog = SockFprog(len(packed), b"".join(packed))
     if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0):
         fail("seccomp")
 
@@ -93,7 +106,7 @@ def restrict(rw, ro, ports):
             fail(f"allow port {port}")
     if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) or libc.syscall(RESTRICT_SELF, ruleset, 0):
         fail("restrict")
-    deny_unix_sockets()
+    allow_plain_sockets()
 
 
 def main():
