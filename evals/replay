@@ -14,6 +14,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -610,7 +611,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
-        texts = [transcript.read_bytes()] + [f.read_bytes() for f in (run_dir / "sessions").rglob("*") if f.is_file()]
+        texts = [transcript.read_bytes()] + session_texts(run_dir / "sessions")
         outside = host_reads(texts, sandbox, allow)
         patch, where = largest_change(project, case["base"])
         (run_dir / "diff.patch").write_bytes(patch)
@@ -629,6 +630,30 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
         cleanup(sandbox)
 
 
+def session_texts(folder):
+    """SQLite splits long text across pages, which cuts paths short in the raw file, so its
+    tables are read through SQLite."""
+    texts = []
+    for f in sorted(Path(folder).rglob("*")) if Path(folder).exists() else []:
+        if not f.is_file() or f.name.endswith(("-wal", "-shm", "-journal")):
+            continue
+        with open(f, "rb") as fh:
+            sqlite = fh.read(16) == b"SQLite format 3\x00"
+        if not sqlite:
+            texts.append(f.read_bytes())
+            continue
+        db = sqlite3.connect(f)
+        try:
+            for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():
+                for row in db.execute(f'select * from "{table}"'):
+                    texts.extend(v.encode() if isinstance(v, str) else v for v in row if isinstance(v, (str, bytes)))
+        except sqlite3.DatabaseError:
+            texts.append(f.read_bytes())
+        finally:
+            db.close()
+    return texts
+
+
 def host_reads(texts, sandbox, allow):
     home = str(Path.home())
     allowed = [str(REPO), str(sandbox), f"{home}/.local/share/mise", f"{home}/.local/share/claude",
@@ -636,7 +661,7 @@ def host_reads(texts, sandbox, allow):
                *(os.path.realpath(a) for a in allow)]
     allowed += [p for p in os.environ.get("PATH", "").split(":") if p.startswith(home + "/")]
     pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w{{6}}(?!\w))"
-                         rf"/?[^\s\"'\\;,()\x00-\x1f]*")
+                         rf"(?:/[^\s\"'\\;,()\x00-\x1f]*)?")
     hits = set()
     for text in texts:
         for path in pattern.findall(text.decode(errors="ignore")):

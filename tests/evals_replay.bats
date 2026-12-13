@@ -399,3 +399,28 @@ PY
   [ "$status" -eq 0 ]
   jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
 }
+
+@test "replay: the leak scan reads SQLite session files whole and ignores bytes after a path" {
+  run env PYTHONDONTWRITEBYTECODE=1 python3 - "$REPO/evals/replay" "$BATS_TEST_TMPDIR" "$HOME" <<'PY'
+import importlib.machinery, importlib.util, sqlite3, sys
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+spec = importlib.util.spec_from_loader("replay", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+tmp, home = Path(sys.argv[2]), sys.argv[3]
+sandbox = tmp / "verify-skills.AbCdEf"
+sessions = tmp / "sessions"
+sessions.mkdir()
+db = sqlite3.connect(sessions / "opencode.db")
+db.execute("create table part (data text)")
+db.execute("insert into part values (?)", ("x" * 3000 + f"{m.REPO}/README.md " + "y" * 3000,))
+db.execute("insert into part values (?)", (f"{home}/dotfiles/answer",))
+db.commit()
+db.close()
+(sessions / "raw.bin").write_bytes(f"{sandbox}".encode() + b"\x80?\x00")
+print(m.host_reads(m.session_texts(sessions), sandbox, []))
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = "['$HOME/dotfiles/answer']" ]
+}
