@@ -419,8 +419,14 @@ db.execute("insert into part values (?)", (f"{home}/dotfiles/answer",))
 db.commit()
 db.close()
 (sessions / "raw.bin").write_bytes(f"{sandbox}".encode() + b"\x80?\x00")
+import subprocess
+subprocess.run([sys.executable, "-c", "import os, sqlite3, sys; w = sqlite3.connect(sys.argv[1]); "
+                "w.execute('pragma journal_mode=wal'); w.execute('create table t (v text)'); "
+                "w.execute('insert into t values (1)'); w.commit(); os._exit(0)", str(sessions / "wal.db")], check=True)
+before = sorted(p.name for p in sessions.iterdir())
 print(m.host_reads(m.session_texts(sessions), sandbox, []))
+print(sorted(p.name for p in sessions.iterdir()) == before and "wal.db-wal" in before)
 PY
   [ "$status" -eq 0 ]
-  [ "$output" = "['$HOME/dotfiles/answer']" ]
+  [ "$output" = "$(printf "%s\n%s" "['$HOME/dotfiles/answer']" True)" ]
 }

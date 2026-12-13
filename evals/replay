@@ -632,7 +632,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep):
 
 def session_texts(folder):
     """SQLite splits long text across pages, which cuts paths short in the raw file, so its
-    tables are read through SQLite."""
+    tables are read through SQLite, from a copy so the kept session files stay as the harness left them."""
     texts = []
     for f in sorted(Path(folder).rglob("*")) if Path(folder).exists() else []:
         if not f.is_file() or f.name.endswith(("-wal", "-shm", "-journal")):
@@ -642,15 +642,19 @@ def session_texts(folder):
         if not sqlite:
             texts.append(f.read_bytes())
             continue
-        db = sqlite3.connect(f)
-        try:
-            for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():
-                for row in db.execute(f'select * from "{table}"'):
-                    texts.extend(v.encode() if isinstance(v, str) else v for v in row if isinstance(v, (str, bytes)))
-        except sqlite3.DatabaseError:
-            texts.append(f.read_bytes())
-        finally:
-            db.close()
+        with tempfile.TemporaryDirectory() as tmp:
+            for side in (f, *(f.with_name(f.name + s) for s in ("-wal", "-shm", "-journal"))):
+                if side.exists():
+                    shutil.copy(side, tmp)
+            db = sqlite3.connect(Path(tmp) / f.name)
+            try:
+                for (table,) in db.execute("select name from sqlite_master where type = 'table'").fetchall():
+                    for row in db.execute(f'select * from "{table}"'):
+                        texts.extend(v.encode() if isinstance(v, str) else v for v in row if isinstance(v, (str, bytes)))
+            except sqlite3.DatabaseError:
+                texts.append(f.read_bytes())
+            finally:
+                db.close()
     return texts
 
 
