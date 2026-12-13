@@ -604,9 +604,10 @@ db.commit()' "$(host_db)"
 
 @test "replay: the running-opencode check knows opencode's own binary under any name" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cp "$(command -v sleep)" "$BATS_TEST_TMPDIR/bin/opencode"
+  # bash, not sleep: a multi-call coreutils (as on CI) refuses to run under a name it doesn't know.
+  cp "$(command -v bash)" "$BATS_TEST_TMPDIR/bin/opencode"
   ln "$BATS_TEST_TMPDIR/bin/opencode" "$BATS_TEST_TMPDIR/bin/some-alias"
-  bash -c 'exec -a whatever "$1" 30' _ "$BATS_TEST_TMPDIR/bin/some-alias" 3>&- &
+  bash -c 'exec -a whatever "$1" -c "sleep 30; :"' _ "$BATS_TEST_TMPDIR/bin/some-alias" 3>&- &
   mine=$!
   run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 python3 - "$REPO/evals/replay" <<'PY'
 import importlib.machinery, importlib.util, sys
@@ -616,7 +617,7 @@ m = importlib.util.module_from_spec(spec)
 loader.exec_module(m)
 print(m.host_opencode())
 PY
-  kill "$mine"
+  pkill -P "$mine"
   [ "$status" -eq 0 ]
   [ "$output" = "$mine" ]
 }
