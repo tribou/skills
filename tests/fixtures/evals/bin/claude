@@ -69,3 +69,8 @@ read_path=x
 jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
 jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
   modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'
+if [ "$role" = builder ] && [ -n "${EVALS_STUB_SLOW:-}" ]; then
+  jq -nc '{type: "assistant", message: {id: "m1", content: [], usage: {input_tokens: 3000, output_tokens: 10,
+    cache_read_input_tokens: 0, cache_creation_input_tokens: 0}}}'
+  sleep 60
+fi

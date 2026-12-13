@@ -8,6 +8,10 @@ evals/replay run evals/cases/dotfiles-226
 
 It needs `git`, `python3`, `claude` with a Claude Code login, `opencode` for opencode runs, and `gh` with a login for a case on GitHub.
 
+## Budget
+
+A replay can spend a lot. On the first case, a 600-line change, each build used 1 to 5 million tokens, most of them cache reads, and grading four builds used about 1 million. Before it builds, the runner prints the most the builds can use: the number of builds times the case's `max_tokens`. It waits for a yes, or `--yes`, when there is no cap or the total passes `--confirm-over` (20 million by default). Try a new case on one cheap model first, then set `max_tokens` from what that build used.
+
 ## A case
 
 A case is a folder with `case.json` and the ticket text:
@@ -29,6 +33,7 @@ A case is a folder with `case.json` and the ticket text:
 - `shipped.commit` is diffed against `base` to give the grader what shipped. `issue` and `shipped.pr` are only for people.
 - `check` runs in the repo after each build, and once on `base` so the grader can tell old failures from new ones.
 - `runs` lists `HARNESS:MODEL` pairs, with `claude` or `opencode` as the harness. `--run` on the command line replaces the list.
+- `max_tokens` is optional: the most tokens one build may use, counting input, cache and output. The runner counts them from the build's live output and stops a build that passes the cap; the report says so. `--max-tokens` on the command line replaces it. Grading is not capped.
 - `grader` is optional: a `HARNESS:MODEL` pair for the criteria writer and the grader, such as a model from another family than the builders. It defaults to `claude:opus`, and `--grader` on the command line replaces it.
 
 A case from a private repo stays out of this repo. Keep it under `~/.config/tstack/evals/cases/` and pass its path.

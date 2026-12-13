@@ -39,7 +39,7 @@ make_case() {
 }
 
 replay() {
-  run "$REPO/evals/replay" "$@" --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG"
+  run "$REPO/evals/replay" "$@" --yes --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG"
 }
 
 stub_dir() {
@@ -156,7 +156,7 @@ out_dir() {
 @test "replay: the change is found on a branch in a worktree the builder made" {
   for where in inside outside; do
     export EVALS_STUB_WORKTREE=$where
-    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_WORKTREE
+    run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_WORKTREE
     [ "$status" -eq 0 ]
     out="$(out_dir)"
     grep -q '^+change from the builder' "$out/runs/claude-haiku/diff.patch"
@@ -185,7 +185,7 @@ out_dir() {
 @test "replay: the report names a grader read outside its sandbox, relative or absolute" {
   for peek in ../../runs/claude-haiku/run.json /etc/hostname; do
     export EVALS_STUB_PEEK="$peek"
-    run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
+    run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
     [ "$status" -eq 0 ]
     grep -qF "grader read outside its sandbox: $peek" "$(out_dir)/report.md"
   done
@@ -193,7 +193,7 @@ out_dir() {
 
 @test "replay: a non-UTF-8 file in the change still reaches the diff and the check" {
   export EVALS_STUB_LATIN1=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_LATIN1
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_LATIN1
   [ "$status" -eq 0 ]
   out="$(out_dir)"
   jq -e 'has("error") | not' "$out/runs/claude-haiku/run.json"
@@ -211,7 +211,7 @@ out_dir() {
 
 @test "replay: a grade that fails validation shows as an error, not the grader's own score" {
   export EVALS_STUB_BAD_GRADE=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BAD_GRADE
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BAD_GRADE
   [ "$status" -eq 0 ]
   report="$(cat "$(out_dir)/report.md")"
   [[ "$report" == *"| demo | claude | haiku | error |"* ]]
@@ -220,7 +220,7 @@ out_dir() {
 
 @test "replay: a sandbox that cannot be removed is named, and the run keeps its record" {
   export EVALS_STUB_STUCK=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_STUCK
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_STUCK
   left="$(printf '%s\n' "$output" | sed -n 's/.*could not remove \([^ ;]*\).*/\1/p' | head -1)"
   [ -n "$left" ] && chmod -R u+w "$left" && rm -rf "$left"
   [ "$status" -eq 0 ]
@@ -230,7 +230,7 @@ out_dir() {
 
 @test "replay: the grader's own harness files are not reads outside its sandbox" {
   export EVALS_STUB_PEEK='$HOME/.claude/projects/p/tool-results/big.txt'
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_PEEK
   [ "$status" -eq 0 ]
   ! grep -q "outside its sandbox" "$(out_dir)/report.md"
 }
@@ -238,7 +238,7 @@ out_dir() {
 @test "replay: a build that reads the host home outside its sandbox is flagged in the report" {
   mkdir -p "$HOME/dotfiles"
   export EVALS_STUB_BUILDER_PEEK="$HOME/dotfiles/bootstrap.sh"
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BUILDER_PEEK
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BUILDER_PEEK
   [ "$status" -eq 0 ]
   out="$(out_dir)"
   jq -e --arg p "$EVALS_STUB_BUILDER_PEEK" '.read_outside_sandbox == [$p]' "$out/runs/claude-haiku/run.json"
@@ -258,7 +258,7 @@ out_dir() {
   mkdir -p "$HOME/dotfiles"
   echo shipped-answer > "$HOME/dotfiles/answer"
   export EVALS_STUB_READ="$HOME/dotfiles/answer"
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_READ
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_READ
   [ "$status" -eq 0 ]
   b="$(stub_dir builder)"
   [[ "$(cat "$b/read")" == *"Permission denied"* ]]
@@ -269,7 +269,7 @@ out_dir() {
 @test "replay: a build that reads a path given with --allow is not voided" {
   mkdir -p "$HOME/.cache/shared"
   export EVALS_STUB_BUILDER_PEEK="$HOME/.cache/shared/tool"
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --allow "$HOME/.cache/shared" --pass-env EVALS_STUB_BUILDER_PEEK
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --allow "$HOME/.cache/shared" --pass-env EVALS_STUB_BUILDER_PEEK
   [ "$status" -eq 0 ]
   jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
 }
@@ -300,7 +300,47 @@ out_dir() {
 
 @test "replay: binary bytes in a session file are not a read outside the sandbox" {
   export EVALS_STUB_BINARY=1
-  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BINARY
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BINARY
   [ "$status" -eq 0 ]
   jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
+}
+
+@test "replay: the report says when a build ran unconfined" {
+  replay run "$CASE" --run claude:haiku
+  out="$(out_dir)"
+  jq '.confined = false' "$out/runs/claude-haiku/run.json" > "$out/r" && mv "$out/r" "$out/runs/claude-haiku/run.json"
+  run "$REPO/evals/replay" report "$out"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| demo | claude | haiku | 75% (unconfined) |"* ]]
+  [[ "$output" == *"This build ran unconfined: nothing stopped it from reading the rest of this machine."* ]]
+}
+
+@test "replay: a build that passes the case's token cap is stopped and marked" {
+  jq '.max_tokens = 1000' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  export EVALS_STUB_SLOW=1
+  start=$SECONDS
+  run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_SLOW
+  [ "$status" -eq 0 ]
+  [ $((SECONDS - start)) -lt 40 ]
+  out="$(out_dir)"
+  jq -e '.stopped_at_cap == true and .timed_out == false' "$out/runs/claude-haiku/run.json"
+  grep -q "Stopped at the token cap of 1,000." "$out/report.md"
+}
+
+@test "replay: the runner prints the most a capped replay can use before it builds" {
+  jq '.max_tokens = 1000' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"budget: 2 builds, up to 1,000 tokens each, 2,000 in all; grading is not capped"* ]]
+}
+
+@test "replay: an uncapped or large replay waits for --yes and builds nothing without it" {
+  run "$REPO/evals/replay" run "$CASE" --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" < /dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no token cap"*"--yes"* ]]
+  jq '.max_tokens = 30000000' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  run "$REPO/evals/replay" run "$CASE" --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" < /dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"60,000,000 in all"*"--yes"* ]]
+  [ -z "$(ls "$EVALS_STUB_LOG")" ]
 }

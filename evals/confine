@@ -6,7 +6,7 @@ cannot ask an unconfined service (the systemd user bus, Docker, a local agent
 server) to read for it.
 
   confine [--rw PATH]... [--ro PATH]... [--tcp PORT]... -- COMMAND...
-  confine --abi    print the kernel's Landlock version, 0 when it has none or this is not x86_64
+  confine --abi    print the kernel's Landlock version, 0 when it has none or this is not x86_64 Linux
 """
 import argparse
 import ctypes
@@ -35,7 +35,7 @@ libc.syscall.restype = ctypes.c_long
 
 
 def abi():
-    if platform.machine() != "x86_64":
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
         return 0
     return max(libc.syscall(CREATE_RULESET, None, 0, 1), 0)
 

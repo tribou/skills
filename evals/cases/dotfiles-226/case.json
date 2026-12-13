@@ -13,5 +13,6 @@
     "claude:sonnet",
     "opencode:opencode/big-pickle",
     "opencode:opencode/deepseek-v4.1-flash-free"
-  ]
+  ],
+  "max_tokens": 8000000
 }

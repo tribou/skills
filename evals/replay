@@ -160,18 +160,61 @@ def clean_env(home, pass_env, **extra):
     return env
 
 
-def timed(cmd, cwd, env, stdout, stderr, timeout):
+def timed(cmd, cwd, env, stdout, stderr, timeout, spent=None, cap=None):
     start = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=stdout, stderr=stderr, start_new_session=True)
-    try:
-        code = proc.wait(timeout=timeout)
-        timed_out = False
-    except subprocess.TimeoutExpired:
+    while True:
+        try:
+            return proc.wait(timeout=2), None, round(time.monotonic() - start)
+        except subprocess.TimeoutExpired:
+            if timeout and time.monotonic() - start > timeout:
+                stop = "timeout"
+            elif cap and spent() > cap:
+                stop = "token cap"
+            else:
+                continue
         os.killpg(proc.pid, signal.SIGKILL)
-        code = proc.wait()
-        timed_out = True
-    return code, timed_out, round(time.monotonic() - start)
+        return proc.wait(), stop, round(time.monotonic() - start)
+
+
+def live_tokens(harness, transcript):
+    seen, total = set(), 0
+    for line in transcript.read_text(errors="ignore").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if harness == "claude":
+            message = event.get("message") or {}
+            usage = message.get("usage") if event.get("type") == "assistant" else None
+            keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        else:
+            message = event.get("part") or {}
+            t = message.get("tokens") if message.get("type") == "step-finish" or event.get("type") == "step_finish" else None
+            usage = t and {**t, **{f"cache_{k}": v for k, v in (t.get("cache") or {}).items()}}
+            keys = ("input", "output", "reasoning", "cache_read", "cache_write")
+        if not usage or (message.get("id") and message["id"] in seen):
+            continue
+        seen.add(message.get("id"))
+        total += sum(usage.get(k) or 0 for k in keys)
+    return total
+
+
+def check_budget(runs, cap, args):
+    if cap:
+        total = cap * len(runs)
+        log(f"budget: {len(runs)} builds, up to {cap:,} tokens each, {total:,} in all; grading is not capped")
+        if total <= args.confirm_over:
+            return
+    else:
+        log(f"budget: no token cap, so {len(runs)} builds can use any number of tokens; "
+            "set max_tokens in case.json or pass --max-tokens")
+    if args.yes:
+        return
+    if sys.stdin.isatty() and input("Start the builds? [y/N] ").strip().lower() in ("y", "yes"):
+        return
+    die("not started: the replay has no token cap or is over --confirm-over; rerun with --yes to start it")
 
 
 @functools.cache
@@ -289,7 +332,7 @@ def opencode_usage(sandbox):
     return tokens, stats.get("cost")
 
 
-def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
+def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
     sandbox = launch(run_dir, "sandbox")
     try:
         project = sandbox / "project"
@@ -302,7 +345,8 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
         with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
-            code, timed_out, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout)
+            code, stop, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout,
+                                        lambda: live_tokens(run["harness"], transcript), cap)
         tokens, cost, models = usage(run, transcript, sandbox)
         sessions = sandbox / (".claude/projects" if run["harness"] == "claude" else ".local/share/opencode")
         if sessions.exists():
@@ -313,7 +357,8 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         patch, where = largest_change(project, case["base"])
         (run_dir / "diff.patch").write_bytes(patch)
         log(f"build {run['slug']}: exit {code} after {seconds}s, change from {where or 'nowhere'}")
-        record = {**run, "exit": code, "timed_out": timed_out, "seconds": seconds,
+        record = {**run, "exit": code, "timed_out": stop == "timeout", "stopped_at_cap": stop == "token cap",
+                  "token_cap": cap, "seconds": seconds,
                   "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where,
                   "read_outside_sandbox": outside, "confined": landlock()}
         (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
@@ -388,9 +433,9 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
                     return
             out.write(f"$ {case['check']}\n")
             out.flush()
-            code, timed_out, seconds = timed(["bash", "-c", case["check"]], tree, clean_env(home, ()),
-                                             out, subprocess.STDOUT, timeout)
-            out.write(f"\nexit {code}{' (timed out)' if timed_out else ''} after {seconds}s\n")
+            code, stop, seconds = timed(["bash", "-c", case["check"]], tree, clean_env(home, ()),
+                                        out, subprocess.STDOUT, timeout)
+            out.write(f"\nexit {code}{' (timed out)' if stop else ''} after {seconds}s\n")
 
 
 def write_criteria(case, out, grader, pass_env, allow):
@@ -523,6 +568,8 @@ def render(dirs, relative_to=None):
             grade_text = f"{g['score']}%" if "score" in g else ("error" if g else "not graded")
             if run.get("read_outside_sandbox"):
                 grade_text = "void"
+            elif run.get("confined") is False:
+                grade_text += " (unconfined)"
             rows.append(
                 f"| {case['name']} | {run['harness']} | {run['model']} | {grade_text} | {duration(run['seconds'])} "
                 f"| {tokens_in} | {tokens_out} "
@@ -532,8 +579,12 @@ def render(dirs, relative_to=None):
                 paths = run["read_outside_sandbox"]
                 details.append(f"This build read outside its sandbox: {', '.join(paths[:5])}"
                                f"{f' and {len(paths) - 5} more' if len(paths) > 5 else ''}. Its grade is void.\n")
+            if run.get("confined") is False:
+                details.append("This build ran unconfined: nothing stopped it from reading the rest of this machine.\n")
             if run.get("error"):
                 details.append(f"Build failed: {run['error']}\n")
+            if run.get("stopped_at_cap"):
+                details.append(f"Stopped at the token cap of {run['token_cap']:,}.\n")
             if run.get("timed_out") or run.get("exit"):
                 details.append(f"Build exit {run['exit']}{', timed out' if run.get('timed_out') else ''}.\n")
             if g.get("error"):
@@ -571,6 +622,8 @@ def cmd_run(args):
     runs = parse_runs(args.run or case.get("runs") or [])
     if not runs:
         die("no runs: give --run HARNESS:MODEL or a runs list in case.json")
+    cap = args.max_tokens or case.get("max_tokens")
+    check_budget(runs, cap, args)
     out = OUT_ROOT / case["name"] / time.strftime("%Y%m%d-%H%M%S")
     while out.exists():
         out = out.with_name(out.name + "-1")
@@ -587,7 +640,7 @@ def cmd_run(args):
             (out / "runs" / run["slug"]).mkdir()
         with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
             jobs = {pool.submit(build, run, case, base_copy, out / "runs" / run["slug"],
-                                args.timeout, args.pass_env, args.allow): run for run in runs}
+                                args.timeout, cap, args.pass_env, args.allow): run for run in runs}
             for job in concurrent.futures.as_completed(jobs):
                 if job.exception():
                     run = jobs[job]
@@ -631,12 +684,16 @@ def main():
                         help="pass this host variable to every harness run, such as a provider key")
     shared.add_argument("--allow", action="append", default=[],
                         help="let every harness run read and write this path too")
+    shared.add_argument("--yes", action="store_true", help="start without asking, even when uncapped or large")
     r = sub.add_parser("run", parents=[shared], help="build, check, grade and report one case")
     r.add_argument("case")
     r.add_argument("--run", action="append", help="HARNESS:MODEL; repeat it; overrides the case's runs")
     r.add_argument("--criteria", help="grade against this criteria.json instead of writing new ones")
     r.add_argument("--timeout", type=int, default=7200, help="seconds per build")
     r.add_argument("--check-timeout", type=int, default=1800, help="seconds per check command")
+    r.add_argument("--max-tokens", type=int, help="stop a build past this many tokens; overrides the case's max_tokens")
+    r.add_argument("--confirm-over", type=int, default=20_000_000,
+                   help="ask before starting when the builds can use more tokens than this in all")
     r.set_defaults(func=cmd_run)
     g = sub.add_parser("grade", parents=[shared], help="grade a finished run again")
     g.add_argument("out")
