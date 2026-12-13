@@ -983,10 +983,12 @@ def host_reads(texts, sandbox, allow):
                          rf"(?:/[^\s\"'\\;,()\x00-\x1f]*)?")
     hits = set()
     for text in texts:
-        for path in pattern.findall(text.decode(errors="ignore")):
-            path = path.rstrip("/.")
-            if path and not any(path == a or path.startswith(a + "/") for a in allowed):
-                hits.add(path)
+        for match in pattern.findall(text.decode(errors="ignore")):
+            # A printed PATH joins folders with ':'; each folder is its own read.
+            for path in match.split(":"):
+                path = path.rstrip("/.")
+                if pattern.fullmatch(path) and not any(path == a or path.startswith(a + "/") for a in allowed):
+                    hits.add(path)
     return sorted(hits)
 
 

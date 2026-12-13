@@ -442,6 +442,25 @@ PY
   [ "$output" = "$(printf "%s\n%s" "['$HOME/dotfiles/answer']" True)" ]
 }
 
+@test "replay: a printed PATH is checked folder by folder, not as one path" {
+  run env PYTHONDONTWRITEBYTECODE=1 PATH="$HOME/.local/bin:$HOME/bin2:$PATH" python3 - "$REPO/evals/replay" "$BATS_TEST_TMPDIR" "$HOME" <<'PY'
+import importlib.machinery, importlib.util, sys
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+spec = importlib.util.spec_from_loader("replay", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+tmp, home = Path(sys.argv[2]), sys.argv[3]
+sandbox = tmp / "verify-skills.AbCdEf"
+printed = f"PATH={home}/.local/bin:{home}/bin2:/usr/bin".encode()
+hidden = f"{home}/.local/bin:{home}/dotfiles/answer".encode()
+print(m.host_reads([printed], sandbox, []))
+print(m.host_reads([hidden], sandbox, []))
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf "%s\n%s" "[]" "['$HOME/dotfiles/answer']")" ]
+}
+
 # The stand-in opencode reads its login with Python, so confined runs may read Python's own files.
 python_prefix() {
   python3 -c 'import sys; print(sys.base_prefix)'
