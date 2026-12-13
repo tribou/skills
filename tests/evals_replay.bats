@@ -273,3 +273,34 @@ out_dir() {
   [ "$status" -eq 0 ]
   jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
 }
+
+@test "replay: a case can name its grader, and the grader can run on opencode" {
+  jq '.grader = "opencode:opencode/big-pickle"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  grep -qx EVALS_STUB_HARNESS=opencode "$(stub_dir criteria)/env"
+  grep -qx EVALS_STUB_HARNESS=opencode "$(stub_dir grader)/env"
+  out="$(out_dir)"
+  jq -e '.grader == "opencode:opencode/big-pickle" and .grader_cost_usd == 0.5' "$out/grading/grades.json"
+  grep -q "Graded by opencode:opencode/big-pickle" "$out/report.md"
+  config="$(dirname "$(grep -l "Grade each run" "$EVALS_STUB_LOG"/opencode-*/prompt)")/config.json"
+  jq -e '.permissions[] | select(.action == "shell" and .effect == "deny")' "$config"
+}
+
+@test "replay: --grader overrides the case's grader, and Claude Code Opus is the default" {
+  replay run "$CASE" --run claude:haiku
+  [ "$(cat "$(stub_dir grader)/model")" = opus ]
+  rm -rf "$EVALS_STUB_LOG"/*
+  jq '.grader = "opencode:opencode/big-pickle"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE" --run claude:haiku --grader claude:sonnet
+  [ "$status" -eq 0 ]
+  [ "$(cat "$(stub_dir grader)/model")" = sonnet ]
+  ! grep -q EVALS_STUB_HARNESS "$(stub_dir grader)/env"
+}
+
+@test "replay: binary bytes in a session file are not a read outside the sandbox" {
+  export EVALS_STUB_BINARY=1
+  run "$REPO/evals/replay" run "$CASE" --run claude:haiku --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_BINARY
+  [ "$status" -eq 0 ]
+  jq -e '.read_outside_sandbox == []' "$(out_dir)/runs/claude-haiku/run.json"
+}

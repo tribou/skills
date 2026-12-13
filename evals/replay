@@ -86,12 +86,23 @@ def load_case(case_dir):
     return case
 
 
+def parse_spec(spec, what):
+    harness, _, model = spec.partition(":")
+    if harness not in HARNESSES or not model:
+        die(f"{what} must be HARNESS:MODEL with HARNESS one of {', '.join(HARNESSES)}: {spec}")
+    return harness, model
+
+
+def grader_of(args, case):
+    spec = args.grader or case.get("grader") or "claude:opus"
+    harness, model = parse_spec(spec if ":" in spec else f"claude:{spec}", "grader")
+    return {"harness": harness, "model": model}
+
+
 def parse_runs(specs):
     runs, seen = [], {}
     for spec in specs:
-        harness, _, model = spec.partition(":")
-        if harness not in HARNESSES or not model:
-            die(f"run must be HARNESS:MODEL with HARNESS one of {', '.join(HARNESSES)}: {spec}")
+        harness, model = parse_spec(spec, "run")
         slug = re.sub(r"[^A-Za-z0-9._-]", "_", f"{harness}-{model}")
         seen[slug] = seen.get(slug, 0) + 1
         if seen[slug] > 1:
@@ -211,7 +222,7 @@ def claude_usage(transcript):
     return tokens, result.get("total_cost_usd"), sorted(usage)
 
 
-OPENCODE_BUILD = r"""
+OPENCODE_RUN = r"""
 opencode serve --hostname 127.0.0.1 --port "$1" > "$HOME/opencode-serve.log" 2>&1 &
 server=$!
 trap 'kill $server' EXIT
@@ -233,6 +244,34 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+CLAUDE_TOOLS = {
+    "build": ["--permission-mode", "bypassPermissions", "--disallowedTools", "WebFetch,WebSearch"],
+    "criteria": ["--allowedTools", "Read,Write"],
+    "grade": ["--allowedTools", "Read,Glob,Grep,Write"],
+}
+
+
+def harness_cmd(spec, role, prompt, sandbox, pass_env):
+    if spec["harness"] == "claude":
+        cmd, extra = claude(spec["model"], prompt, CLAUDE_TOOLS[role], pass_env)
+        return cmd, extra, []
+    denied = ["webfetch", "websearch"] + ([] if role == "build" else ["shell"])
+    config = sandbox / ".config/opencode/opencode.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"permissions": [
+        {"action": a, "resource": "*", "effect": "deny"} for a in denied]}, indent=2))
+    port, password = free_port(), secrets.token_urlsafe(24)
+    cmd = ["bash", "-c", OPENCODE_RUN, "opencode-run", str(port), spec["model"], prompt]
+    return cmd, {"OPENCODE_SERVER_PASSWORD": password, "OPENCODE_PASSWORD": password}, [port]
+
+
+def usage(spec, transcript, sandbox):
+    if spec["harness"] == "claude":
+        return claude_usage(transcript)
+    tokens, cost = opencode_usage(sandbox)
+    return tokens, cost, [spec["model"]]
 
 
 def opencode_usage(sandbox):
@@ -258,32 +297,14 @@ def build(run, case, base_copy, run_dir, timeout, pass_env, allow):
         shutil.copytree(base_copy, project, symlinks=True)
         prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
         (run_dir / "prompt.txt").write_text(prompt + "\n")
-        ports = []
-        if run["harness"] == "claude":
-            cmd, extra = claude(run["model"], prompt, [
-                "--permission-mode", "bypassPermissions",
-                "--disallowedTools", "WebFetch,WebSearch"], pass_env)
-        else:
-            config = sandbox / ".config/opencode/opencode.json"
-            config.parent.mkdir(parents=True, exist_ok=True)
-            config.write_text(json.dumps({"permissions": [
-                {"action": a, "resource": "*", "effect": "deny"} for a in ("webfetch", "websearch")]}, indent=2))
-            port, password = free_port(), secrets.token_urlsafe(24)
-            cmd = ["bash", "-c", OPENCODE_BUILD, "opencode-build", str(port), run["model"], prompt]
-            extra = {"OPENCODE_SERVER_PASSWORD": password, "OPENCODE_PASSWORD": password}
-            ports = [port]
+        cmd, extra, ports = harness_cmd(run, "build", prompt, sandbox, pass_env)
         env = clean_env(sandbox, pass_env, **extra)
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
         with open(transcript, "w") as out, open(run_dir / "stderr.txt", "w") as err:
             code, timed_out, seconds = timed(confined(cmd, sandbox, allow, ports), project, env, out, err, timeout)
-        if run["harness"] == "claude":
-            tokens, cost, models = claude_usage(transcript)
-            sessions = sandbox / ".claude/projects"
-        else:
-            tokens, cost = opencode_usage(sandbox)
-            models = [run["model"]]
-            sessions = sandbox / ".local/share/opencode"
+        tokens, cost, models = usage(run, transcript, sandbox)
+        sessions = sandbox / (".claude/projects" if run["harness"] == "claude" else ".local/share/opencode")
         if sessions.exists():
             shutil.copytree(sessions, run_dir / "sessions", symlinks=True,
                             ignore=shutil.ignore_patterns("bin", "repos", "snapshot"))
@@ -305,7 +326,8 @@ def host_reads(texts, sandbox, allow):
     allowed = [str(REPO), str(sandbox), f"{home}/.local/share/mise", f"{home}/.local/share/claude",
                f"{home}/.claude/.credentials.json", *(os.path.realpath(a) for a in allow)]
     allowed += [p for p in os.environ.get("PATH", "").split(":") if p.startswith(home + "/")]
-    pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w+)/?[^\s\"'\\;,()]*")
+    pattern = re.compile(rf"(?:{re.escape(home)}|{re.escape(str(sandbox.parent))}/verify-skills\.\w{{6}}(?!\w))"
+                         rf"/?[^\s\"'\\;,()\x00-\x1f]*")
     hits = set()
     for text in texts:
         for path in pattern.findall(text.decode(errors="ignore")):
@@ -371,17 +393,17 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
             out.write(f"\nexit {code}{' (timed out)' if timed_out else ''} after {seconds}s\n")
 
 
-def write_criteria(case, out, model, pass_env, allow):
+def write_criteria(case, out, grader, pass_env, allow):
     sandbox = launch(out / "grading", "criteria-sandbox")
     try:
         project = sandbox / "project"
         shutil.rmtree(project)
         project.mkdir()
         (project / "ticket.md").write_text(case["ticket_text"])
-        cmd, extra = claude(model, CRITERIA_PROMPT, ["--allowedTools", "Read,Write"], pass_env)
+        cmd, extra, ports = harness_cmd(grader, "criteria", CRITERIA_PROMPT, sandbox, pass_env)
         with open(out / "grading/criteria-transcript.jsonl", "w") as t:
-            subprocess.run(confined(cmd, sandbox, allow), cwd=project, env=clean_env(sandbox, pass_env, **extra),
-                           stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
+            timed(confined(cmd, sandbox, allow, ports), project, clean_env(sandbox, pass_env, **extra),
+                  t, subprocess.DEVNULL, None)
         try:
             criteria = json.loads((project / "criteria.json").read_text())
             usable = criteria and all(c.get("id") and c.get("criterion") for c in criteria)
@@ -413,7 +435,7 @@ def outside_reads(transcript, folder):
     return sorted(hits)
 
 
-def grade(out, model, pass_env, allow):
+def grade(out, grader, pass_env, allow):
     case = json.loads((out / "case.json").read_text())
     runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
     key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in random.sample(runs, len(runs))}
@@ -431,12 +453,13 @@ def grade(out, model, pass_env, allow):
                 shutil.copy(out / "runs" / slug / name, folder / "runs" / anon / name)
         prompt = GRADE_PROMPT.format(order=", ".join(key))
         (out / "grading/prompt.txt").write_text(prompt + "\n")
-        cmd, extra = claude(model, prompt, ["--allowedTools", "Read,Glob,Grep,Write"], pass_env)
+        cmd, extra, ports = harness_cmd(grader, "grade", prompt, sandbox, pass_env)
         transcript = out / "grading/transcript.jsonl"
-        log(f"grade: {len(key)} runs with {model}")
+        name = f"{grader['harness']}:{grader['model']}"
+        log(f"grade: {len(key)} runs with {name}")
         with open(transcript, "w") as t:
-            subprocess.run(confined(cmd, sandbox, allow), cwd=folder, env=clean_env(sandbox, pass_env, **extra),
-                           stdin=subprocess.DEVNULL, stdout=t, stderr=subprocess.DEVNULL)
+            timed(confined(cmd, sandbox, allow, ports), folder, clean_env(sandbox, pass_env, **extra),
+                  t, subprocess.DEVNULL, None)
         raw, graded = folder / "grades.json", {}
         if raw.exists():
             shutil.copy(raw, out / "grading/raw-grades.json")
@@ -451,9 +474,13 @@ def grade(out, model, pass_env, allow):
         grades = {}
         for anon, slug in key.items():
             grades[slug] = score(graded.get(slug), criteria) | {"anon_id": anon}
-        tokens, cost, _ = claude_usage(transcript)
-        result = {"grader": model, "order": list(key.values()), "grader_cost_usd": cost,
-                  "grader_tokens": tokens, "read_outside_sandbox": outside_reads(transcript, folder),
+        tokens, cost, _ = usage(grader, transcript, sandbox)
+        if grader["harness"] == "claude":
+            outside = outside_reads(transcript, folder)
+        else:
+            outside = host_reads([transcript.read_bytes()], sandbox, allow)
+        result = {"grader": name, "order": list(key.values()), "grader_cost_usd": cost,
+                  "grader_tokens": tokens, "read_outside_sandbox": outside,
                   "runs": grades}
         (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
     finally:
@@ -577,15 +604,15 @@ def cmd_run(args):
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")
     else:
-        write_criteria(case, out, args.grader, args.pass_env, args.allow)
-    grade(out, args.grader, args.pass_env, args.allow)
+        write_criteria(case, out, grader_of(args, case), args.pass_env, args.allow)
+    grade(out, grader_of(args, case), args.pass_env, args.allow)
     report(out)
     print(out)
 
 
 def cmd_grade(args):
     out = Path(args.out).resolve()
-    grade(out, args.grader, args.pass_env, args.allow)
+    grade(out, grader_of(args, json.loads((out / "case.json").read_text())), args.pass_env, args.allow)
     report(out)
     print(out)
 
@@ -598,7 +625,8 @@ def main():
     p = argparse.ArgumentParser(prog="replay", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--grader", default="opus", help="Claude Code model for the criteria writer and grader")
+    shared.add_argument("--grader", help="HARNESS:MODEL for the criteria writer and grader, or a Claude Code model; "
+                        "overrides the case's grader; default claude:opus")
     shared.add_argument("--pass-env", action="append", default=[],
                         help="pass this host variable to every harness run, such as a provider key")
     shared.add_argument("--allow", action="append", default=[],

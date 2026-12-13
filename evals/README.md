@@ -29,6 +29,7 @@ A case is a folder with `case.json` and the ticket text:
 - `shipped.commit` is diffed against `base` to give the grader what shipped. `issue` and `shipped.pr` are only for people.
 - `check` runs in the repo after each build, and once on `base` so the grader can tell old failures from new ones.
 - `runs` lists `HARNESS:MODEL` pairs, with `claude` or `opencode` as the harness. `--run` on the command line replaces the list.
+- `grader` is optional: a `HARNESS:MODEL` pair for the criteria writer and the grader, such as a model from another family than the builders. It defaults to `claude:opus`, and `--grader` on the command line replaces it.
 
 A case from a private repo stays out of this repo. Keep it under `~/.config/tstack/evals/cases/` and pass its path.
 
@@ -57,7 +58,7 @@ All runs of a case build side by side. Each build has a two-hour limit (`--timeo
 
 The diff is the builder's change wherever it left it: the largest difference from `base` in any worktree, committed or not, or on any branch. The check runs on `base` plus that diff in a fresh copy.
 
-Both agents run on Claude Code (`--grader`, Opus by default). If the grader reads a path outside its throwaway `HOME`, the report names it.
+Both agents use the case's `grader` (Claude Code Opus unless the case or `--grader` names another). Neither can run shell commands or reach the web. If the grader reads a path outside its throwaway `HOME`, the report names it.
 
 ## Results
 

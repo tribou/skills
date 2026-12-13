@@ -18,6 +18,12 @@ case "$cmd" in
     printf '%s\n' "$model" > "$log/model"
     env > "$log/env"
     cp "$HOME/.config/opencode/opencode.json" "$log/config.json"
+    case "$prompt" in
+      *"Write the grading criteria"* | *"Grade each run"*)
+        EVALS_STUB_HARNESS=opencode "$(dirname "$0")/claude" -- "$prompt" > /dev/null
+        exit
+        ;;
+    esac
     echo "change from the builder" > feature.txt
     git add feature.txt
     git commit -qm "feat: add feature"

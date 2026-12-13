@@ -25,6 +25,10 @@ case "$prompt" in
     ls "$HOME/.claude/skills" > "$log/skills"
     readlink "$HOME/.claude/skills/tstack" > "$log/tstack-link"
     [ -n "${EVALS_STUB_READ:-}" ] && { cat "$EVALS_STUB_READ" > "$log/read" 2>&1 || true; }
+    if [ -n "${EVALS_STUB_BINARY:-}" ]; then
+      mkdir -p "$HOME/.claude/projects/p"
+      printf '%s/verify-skills.A\0\0\001\0w\004~f' "$(dirname "$HOME")" > "$HOME/.claude/projects/p/session.db"
+    fi
     case "${EVALS_STUB_WORKTREE:-}" in
       inside) git worktree add -q .worktrees/feat -b feat && cd .worktrees/feat ;;
       outside) git worktree add -q "$EVALS_STUB_LOG/feat" -b feat && cd "$EVALS_STUB_LOG/feat" ;;
