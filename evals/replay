@@ -5,6 +5,7 @@ grade every build blind, and report grade, time, tokens and cost.
 import argparse
 import concurrent.futures
 import functools
+import http.client
 import json
 import os
 import random
@@ -16,7 +17,9 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -154,10 +157,224 @@ def cleanup(sandbox):
 
 def clean_env(home, pass_env, **extra):
     env = {k: os.environ[k] for k in HOST_ENV if k in os.environ}
-    env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"),
-               DOCKER_HOST=f"unix://{home}/docker-blocked.sock", **extra)
+    env.update(HOME=str(home), TMPDIR=str(Path(home) / "tmp"), DOCKER_HOST=f"unix://{home}/docker-blocked.sock")
+    env.update(extra)
     env.update({k: os.environ[k] for k in pass_env if k in os.environ})
     return env
+
+
+DOCKER_LABEL = "tstack.replay"
+DOCKER_CREATE = re.compile(rb"^(/v[\d.]+)?/(containers|volumes|networks)/create(\?|$)")
+DOCKER_BUILD = re.compile(rb"^(/v[\d.]+)?/build(\?|$)")
+DOCKER_PULL = re.compile(rb"^(/v[\d.]+)?/images/create\?")
+IMAGE_REF = re.compile(rb"[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?")
+
+
+def docker_socket():
+    host = os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
+    path = host.removeprefix("unix://")
+    return path if host.startswith("unix://") and os.path.exists(path) else None
+
+
+def docker_api(path, method, url, body=None):
+    conn = http.client.HTTPConnection("docker")
+    conn.sock = socket.socket(socket.AF_UNIX)
+    conn.sock.connect(path)
+    data = None if body is None else json.dumps(body).encode()
+    conn.request(method, url, body=data, headers={"Content-Type": "application/json"} if data else {})
+    response = conn.getresponse()
+    raw = response.read()
+    conn.close()
+    try:
+        return response.status, json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return response.status, None
+
+
+def relay(read, dst):
+    try:
+        while data := read(65536):
+            dst.sendall(data)
+    except OSError:
+        pass
+    try:
+        dst.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+
+
+def copy_exact(reader, dst, n):
+    while n > 0:
+        data = reader.read(min(n, 65536))
+        if not data:
+            return
+        dst.sendall(data)
+        n -= len(data)
+
+
+class DockerGate:
+    """Lets a run use the host's Docker over a local TCP port, since a confined run cannot open
+    the Docker socket, and labels what it creates so cleanup removes that and nothing of yours."""
+
+    def __init__(self, path):
+        self.path, self.label = path, secrets.token_hex(8)
+        self.pulled, self.built, self.used, self.removed = set(), set(), False, None
+        self.images_before, self.lock = None, threading.Lock()
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.port = self.server.getsockname()[1]
+        self.host = f"tcp://127.0.0.1:{self.port}"
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                client, _ = self.server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(client,), daemon=True).start()
+
+    def serve(self, client):
+        with self.lock:
+            if not self.used:
+                self.used = True
+                self.images_before = {i["Id"] for i in docker_api(self.path, "GET", "/images/json?all=1")[1] or []}
+        with client, socket.socket(socket.AF_UNIX) as upstream:
+            upstream.connect(self.path)
+            answers = threading.Thread(target=relay, args=(upstream.recv, client))
+            answers.start()
+            reader = client.makefile("rb")
+            try:
+                while (step := self.forward(reader, upstream)) is True:
+                    pass
+                buildkit = step and step.split(b"?")[0].endswith(b"/grpc")
+                relay(self.names_built(reader.read1) if buildkit else reader.read1, upstream)
+            except OSError:
+                pass
+            answers.join()
+
+    def forward(self, reader, upstream):
+        head = [reader.readline()]
+        if not head[0]:
+            return False
+        while head[-1] not in (b"\r\n", b"\n", b""):
+            head.append(reader.readline())
+        method, target, version = head[0].rstrip(b"\r\n").split(b" ", 2)
+        headers = {k.strip().lower(): v.strip() for k, _, v in (h.decode("latin-1").partition(":") for h in head[1:-1])}
+        chunked = "chunked" in headers.get("transfer-encoding", "").lower()
+        length = int(headers.get("content-length") or 0)
+        if method == b"POST" and DOCKER_CREATE.match(target) and not chunked:
+            upstream.sendall(self.labeled_create(head, reader.read(length)))
+            return True
+        if method == b"POST" and DOCKER_BUILD.match(target):
+            head[0] = b" ".join((method, self.labeled_build(target), version)) + b"\r\n"
+        if method == b"POST" and DOCKER_PULL.match(target):
+            self.note_pull(target)
+        upstream.sendall(b"".join(head))
+        if chunked:
+            while True:
+                size = reader.readline()
+                upstream.sendall(size)
+                if int(size.split(b";")[0].strip() or b"0", 16) == 0:
+                    while (trailer := reader.readline()) not in (b"\r\n", b"\n", b""):
+                        upstream.sendall(trailer)
+                    upstream.sendall(b"\r\n")
+                    break
+                copy_exact(reader, upstream, int(size.split(b";")[0].strip(), 16) + 2)
+        else:
+            copy_exact(reader, upstream, length)
+        return target if "upgrade" in headers.get("connection", "").lower() else True
+
+    def names_built(self, read):
+        """BuildKit builds over its own gRPC stream, where no label can be added, so this collects
+        every protobuf string there that reads as an image name. close() removes only those that
+        name an image made after the build started."""
+        tail = b""
+
+        def read_and_collect(n):
+            nonlocal tail
+            data = read(n)
+            seen = tail + data
+            for i, size in enumerate(seen):
+                ref = seen[i + 1:i + 1 + size]
+                if size > 1 and len(ref) == size and IMAGE_REF.fullmatch(ref):
+                    name = ref.decode()
+                    self.built.add(name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest")
+            tail = seen[-300:]
+            return data
+        return read_and_collect
+
+    def labeled_create(self, head, raw):
+        try:
+            body = json.loads(raw or b"{}")
+            body["Labels"] = {**(body.get("Labels") or {}), DOCKER_LABEL: self.label}
+            raw = json.dumps(body).encode()
+        except (ValueError, AttributeError):
+            pass
+        head = [h for h in head[:-1] if not h.lower().startswith(b"content-length:")]
+        return b"".join(head) + f"Content-Length: {len(raw)}\r\n\r\n".encode() + raw
+
+    def labeled_build(self, target):
+        path, _, query = target.decode().partition("?")
+        params = urllib.parse.parse_qsl(query, keep_blank_values=True)
+        labels = json.loads(dict(params).get("labels") or "{}")
+        labels[DOCKER_LABEL] = self.label
+        params = [(k, v) for k, v in params if k != "labels"] + [("labels", json.dumps(labels))]
+        return f"{path}?{urllib.parse.urlencode(params)}".encode()
+
+    def note_pull(self, target):
+        params = dict(urllib.parse.parse_qsl(target.decode().partition("?")[2]))
+        image = params.get("fromImage")
+        if not image:
+            return
+        if "@" not in image and ":" not in image.rsplit("/", 1)[-1]:
+            image = f"{image}:{params.get('tag') or 'latest'}"
+        if docker_api(self.path, "GET", f"/images/{image}/json")[0] == 404:
+            self.pulled.add(image)
+
+    def give_back(self, folder):
+        """Hands root-owned files a container left in folder back to the user, so it can be deleted."""
+        if not self.used or all(os.lstat(os.path.join(d, f)).st_uid == os.getuid()
+                                for d, dirs, files in os.walk(folder) for f in dirs + files):
+            return
+        image = "busybox:latest"
+        if docker_api(self.path, "GET", f"/images/{image}/json")[0] == 404:
+            docker_api(self.path, "POST", "/images/create?fromImage=busybox&tag=latest")
+            self.pulled.add(image)
+        status, made = docker_api(self.path, "POST", "/containers/create", {
+            "Image": image, "Cmd": ["chown", "-R", f"{os.getuid()}:{os.getgid()}", "/s"],
+            "HostConfig": {"Binds": [f"{folder}:/s"]}, "Labels": {DOCKER_LABEL: self.label}})
+        if status == 201:
+            docker_api(self.path, "POST", f"/containers/{made['Id']}/start")
+            docker_api(self.path, "POST", f"/containers/{made['Id']}/wait")
+
+    def close(self):
+        self.server.close()
+        if self.removed is not None or not self.used:
+            return self.removed or {}
+        labeled = urllib.parse.quote(json.dumps({"label": [f"{DOCKER_LABEL}={self.label}"]}))
+        removed = {}
+        for kind, listing, key, delete in (
+                ("containers", f"/containers/json?all=1&filters={labeled}", "Id", "/containers/{}?force=1&v=1"),
+                ("networks", f"/networks?filters={labeled}", "Id", "/networks/{}"),
+                ("volumes", f"/volumes?filters={labeled}", "Name", "/volumes/{}?force=1"),
+                ("images", f"/images/json?filters={labeled}", "Id", "/images/{}?force=1")):
+            found = docker_api(self.path, "GET", listing)[1] or []
+            found = found.get("Volumes") or [] if isinstance(found, dict) else found
+            for item in found:
+                docker_api(self.path, "DELETE", delete.format(item[key]))
+            removed[kind] = len(found)
+        for image in self.pulled:
+            docker_api(self.path, "DELETE", f"/images/{image}")
+        removed["pulled_images"] = sorted(self.pulled)
+        built = []
+        for name in sorted(self.built):
+            status, image = docker_api(self.path, "GET", f"/images/{name}/json")
+            if status == 200 and image and image.get("Id") not in self.images_before:
+                docker_api(self.path, "DELETE", f"/images/{name}?force=1")
+                built.append(name)
+        removed["built_images"] = built
+        self.removed = removed
+        return removed
 
 
 def timed(cmd, cwd, env, stdout, stderr, timeout, spent=None, cap=None):
@@ -334,6 +551,7 @@ def opencode_usage(sandbox):
 
 def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
     sandbox = launch(run_dir, "sandbox")
+    gate = None
     try:
         project = sandbox / "project"
         shutil.rmtree(project)
@@ -341,6 +559,10 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
         prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
         (run_dir / "prompt.txt").write_text(prompt + "\n")
         cmd, extra, ports = harness_cmd(run, "build", prompt, sandbox, pass_env)
+        if docker := docker_socket():
+            gate = DockerGate(docker)
+            extra.update(DOCKER_HOST=gate.host, COMPOSE_PROJECT_NAME=f"replay-{gate.label}")
+            ports = [*ports, gate.port]
         env = clean_env(sandbox, pass_env, **extra)
         transcript = run_dir / "transcript.jsonl"
         log(f"build {run['slug']}: started")
@@ -361,8 +583,13 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow):
                   "token_cap": cap, "seconds": seconds,
                   "tokens": tokens, "cost_usd": cost, "models_seen": models, "change_from": where,
                   "read_outside_sandbox": outside, "confined": landlock()}
+        if gate:
+            gate.give_back(sandbox)
+            record["docker_removed"] = gate.close()
         (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     finally:
+        if gate:
+            gate.close()
         cleanup(sandbox)
 
 
@@ -433,9 +660,16 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout):
                     return
             out.write(f"$ {case['check']}\n")
             out.flush()
-            code, stop, seconds = timed(["bash", "-c", case["check"]], tree, clean_env(home, ()),
-                                        out, subprocess.STDOUT, timeout)
-            out.write(f"\nexit {code}{' (timed out)' if stop else ''} after {seconds}s\n")
+            gate = DockerGate(docker) if (docker := docker_socket()) else None
+            try:
+                env = clean_env(home, (), **({"DOCKER_HOST": gate.host, "COMPOSE_PROJECT_NAME": f"replay-{gate.label}"}
+                                             if gate else {}))
+                code, stop, seconds = timed(["bash", "-c", case["check"]], tree, env, out, subprocess.STDOUT, timeout)
+                out.write(f"\nexit {code}{' (timed out)' if stop else ''} after {seconds}s\n")
+            finally:
+                if gate:
+                    gate.give_back(tmp)
+                    gate.close()
 
 
 def write_criteria(case, out, grader, pass_env, allow):

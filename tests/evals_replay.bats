@@ -10,6 +10,7 @@ setup() {
   export EVALS_STUB_LOG="$BATS_TEST_TMPDIR/stub"
   export TSTACK_EVALS_DIR="$BATS_TEST_TMPDIR/out"
   export GH_TOKEN=do-not-pass SSH_AUTH_SOCK=/do/not/pass HERDR_ENV=1
+  export DOCKER_HOST="unix://$BATS_TEST_TMPDIR/no-docker.sock"
   mkdir -p "$EVALS_STUB_LOG"
 
   SRC="$BATS_TEST_TMPDIR/src"
@@ -343,4 +344,28 @@ out_dir() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"60,000,000 in all"*"--yes"* ]]
   [ -z "$(ls "$EVALS_STUB_LOG")" ]
+}
+
+@test "replay: a build reaches Docker through a gate, and what it made is removed after" {
+  sock="$BATS_TEST_TMPDIR/docker.sock"
+  python3 "$REPO/tests/fixtures/evals/fake-dockerd" "$sock" "$BATS_TEST_TMPDIR/docker.log" &
+  daemon=$!
+  until [ -S "$sock" ]; do sleep 0.1; done
+  export EVALS_STUB_DOCKER=1
+  DOCKER_HOST="unix://$sock" run "$REPO/evals/replay" run "$CASE" --yes --run claude:haiku \
+    --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG" --pass-env EVALS_STUB_DOCKER
+  kill "$daemon"
+  [ "$status" -eq 0 ]
+  b="$(stub_dir builder)"
+  [[ "$(cat "$b/docker-host")" == tcp://127.0.0.1:* ]]
+  [ "$(jq -r .Id "$b/docker-create")" = c1 ]
+  label="$(jq -r 'select(.path | endswith("/containers/create")) | .body.Labels["tstack.replay"]' "$BATS_TEST_TMPDIR/docker.log")"
+  [ -n "$label" ] && [ "$label" != null ]
+  jq -e 'select(.method == "DELETE" and (.path | startswith("/containers/c1")))' "$BATS_TEST_TMPDIR/docker.log"
+  jq -e 'select(.method == "DELETE" and (.path | startswith("/images/busybox:latest")))' "$BATS_TEST_TMPDIR/docker.log"
+  [[ "$(cat "$b/compose-project")" == replay-* ]]
+  jq -e 'select(.method == "DELETE" and (.path | startswith("/images/built:latest")))' "$BATS_TEST_TMPDIR/docker.log"
+  ! jq -e 'select(.method == "DELETE" and (.path | contains("yours")))' "$BATS_TEST_TMPDIR/docker.log"
+  jq -e '.docker_removed.containers == 1 and .docker_removed.built_images == ["built:latest"]' \
+    "$(out_dir)/runs/claude-haiku/run.json"
 }
