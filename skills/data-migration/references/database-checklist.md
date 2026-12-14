@@ -6,7 +6,7 @@ Go through each item before applying a migration.
 
 ## Locks
 
-- Know the lock each statement takes and how long it holds it. In PostgreSQL, `ALTER TABLE` takes `ACCESS EXCLUSIVE`, which blocks reads and writes until the transaction ends, even when no rewrite happens.
+- Know the lock each statement takes and how long it holds it. In PostgreSQL, most `ALTER TABLE` forms take `ACCESS EXCLUSIVE`, which blocks reads and writes until the transaction ends, even when no rewrite happens. A few take weaker locks: `VALIDATE CONSTRAINT` takes `SHARE UPDATE EXCLUSIVE`, so adding a constraint `NOT VALID` and validating it later doesn't block writes.
 - Set `lock_timeout` (for example `SET LOCAL lock_timeout = '2s'`) so a statement waiting behind a long transaction fails fast instead of queueing every query behind it. Retry it later.
 - Keep DDL transactions short.
 - Adding a column with a volatile default, such as `clock_timestamp()`, rewrites the table. A nullable column, or a constant default on PostgreSQL 11 or later, doesn't.

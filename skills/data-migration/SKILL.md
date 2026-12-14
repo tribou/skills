@@ -40,7 +40,7 @@ To move readers over gradually, switch them per caller behind a feature flag, ke
 ## Rules
 
 - Additive changes go first: a nullable column, a new table, a new field, a new endpoint. Destructive changes go last, alone, in their own deploy, once nothing uses the old shape. Destructive means a drop, a narrowed type, deleted rows or a removed field.
-- Every migration has a down path that has been run, or says it is irreversible.
+- Every migration has a down path that has been run outside production, or says it is irreversible. In production, undo a step with a new forward migration.
 - Backfill in batches, throttled. Build large indexes without blocking writes.
 - Before applying a SQL migration, go through [references/database-checklist.md](references/database-checklist.md).
 - **Destructive steps get their own approval, one at a time.** First state what it removes: the row count from a query, or the client versions it cuts off. Approval for the migration is not approval for its drop. Unattended default: don't run it; write it as an ask item.
