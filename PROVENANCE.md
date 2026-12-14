@@ -98,7 +98,7 @@ Where each imported skill and reference came from, so it can be diffed against u
 | security-review | `skills/security-review` | github/awesome-copilot | `skills/security-review` | `43a11657b19afaa96568f4736a14f80583b8f583` | MIT |
 | research (from source-driven-development) | `skills/research` | addyosmani/agent-skills | `skills/source-driven-development` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT |
 | deprecation-and-migration | `vendor/addyosmani/deprecation-and-migration` | addyosmani/agent-skills | `skills/deprecation-and-migration` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT |
-| node-deps-bumper (SKILL.md only) | `vendor/paulrberg/node-deps-bumper` | paulrberg/agent-skills | `skills/node-deps-bumper/SKILL.md` | `6fe20762231c601a93c7534ef2afca838d335b42` | MIT (upstream `LICENSE.md`) |
+| dependency-upgrade (from node-deps-bumper, SKILL.md only) | `skills/dependency-upgrade` | paulrberg/agent-skills | `skills/node-deps-bumper/SKILL.md` | `6fe20762231c601a93c7534ef2afca838d335b42` | MIT (upstream `LICENSE.md`) |
 | safe-refactor | `vendor/caveman/safe-refactor` | juliusbrussee/caveman | `skills/safe-refactor` | `c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97` | Apache-2.0 (root `LICENSE` and `NOTICE`; `NOTICE` cites `LICENSE-MIT`, kept too) |
 | migration | `vendor/caveman/migration` | juliusbrussee/caveman | `skills/migration` | `c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97` | Apache-2.0 (root `LICENSE` and `NOTICE`; `NOTICE` cites `LICENSE-MIT`, kept too) |
 | database-migrations | `vendor/ecc/database-migrations` | affaan-m/ecc | `skills/database-migrations` | `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` | MIT |
