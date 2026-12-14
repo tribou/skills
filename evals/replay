@@ -11,7 +11,6 @@ import functools
 import http.client
 import json
 import os
-import random
 import re
 import secrets
 import shutil
@@ -51,7 +50,7 @@ This is an offline replay of a past ticket. The checkout has no GitHub remote an
 CRITERIA_PROMPT = """Write the grading criteria and probes for the ticket in ticket.md. This folder holds ticket.md, base/ (the repo before the change) and shipped/ (the repo with the change that shipped for the ticket). Builders get only the ticket and the repo at base, never shipped/. A separate grader judges each build with your criteria. Tests and engineering quality are graded apart from them.
 
 1. Write one criterion per thing the ticket asks for: each acceptance item, each bound, and each command or behavior the ticket names. Weigh it "required" when the ticket asks for it, or "nice" when only a careful reviewer would.
-2. For each criterion a run can show, write probes/<id>.sh: a bash script that runs the behavior the way the ticket names it, and exits 0 when it works, 1 when it doesn't, or 77 when it can't tell. It starts in a copy of the repo with an empty HOME, under the same sandbox as the builds: HTTPS only, no sudo, no Docker, and nothing readable outside the repo, HOME, the toolchain and system folders such as /usr and /etc (/var is out). Set up in HOME whatever the ticket's scenario needs.
+2. For every criterion about behavior, write probes/<id>.sh: a bash script that runs the behavior the way the ticket names it, and exits 0 when it works, 1 when it doesn't, or 77 when it can't tell. Only a criterion about files nothing runs, such as CI config, docs or the presence of tests, goes without a probe. Where the ticket names an option, probe each form it names and the forms a user would expect to work with it, such as a list of values. To see what a command passes on to another, put a stub of that command first on PATH that records its arguments. It starts in a copy of the repo with an empty HOME, under the same sandbox as the builds: HTTPS only, no sudo, no Docker, and nothing readable outside the repo, HOME, the toolchain and system folders such as /usr and /etc (/var is out). Set up in HOME whatever the ticket's scenario needs.
 3. A probe must pass on any build that meets the ticket, not only on shipped/. Check exit status and the effects the ticket states, never output wording or file and function names that only shipped/ uses. Where the sandbox blocks a step the ticket doesn't ask about, such as sudo or a system package manager, put a stub for it first on PATH inside the probe.
 4. Run each probe with `{replay} probe shipped probes/<id>.sh` and `{replay} probe base probes/<id>.sh`. It must pass on shipped/, and a probe for something the ticket adds or fixes must fail on base/. Fix the probe until both hold, or set its probe to null.
 
@@ -1087,7 +1086,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
                     gate.close()
 
 
-def run_probe(tree, script, timeout=PROBE_TIMEOUT):
+def run_probe(tree, script):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         copy, home = tmp / "tree", tmp / "home"
@@ -1096,7 +1095,7 @@ def run_probe(tree, script, timeout=PROBE_TIMEOUT):
         (tmp / "probe.sh").write_text(script)
         with tempfile.TemporaryFile(dir=tmp) as out:
             code, stop, seconds = timed(confined(["bash", str(tmp / "probe.sh")], tmp, ()), copy, clean_env(home, ()),
-                                        out, subprocess.STDOUT, timeout)
+                                        out, subprocess.STDOUT, PROBE_TIMEOUT)
             out.seek(0)
             tail = out.read().decode(errors="replace").splitlines()[-20:]
     result = "timeout" if stop else {0: "pass", PROBE_EXITS["skip"]: "skip"}.get(code, "fail")
@@ -1205,7 +1204,7 @@ def change_size(patch):
             size["files"] += 1
             test = bool(TEST_FILE.search(line.rsplit(" b/", 1)[-1]))
         elif line[:1] in ("+", "-") and line[:4] not in ("+++ ", "--- "):
-            key = ("added" if line[0] == "+" else "removed")
+            key = "added" if line[0] == "+" else "removed"
             size[f"test_{key}" if test else key] += 1
     return size
 
@@ -1339,13 +1338,14 @@ def grade(out, grader, pass_env, allow, logins, new_criteria=False):
     spent = [g for g in graded.values() if "cost_usd" in g]
     costs = [g["cost_usd"] for g in spent]
     n_calls = [g.get("model_calls") for g in spent]
+    peaks = [g["peak_context"] for g in spent if g.get("peak_context")]
     result = {"grader": name,
               "criteria_writer": written,
               "grader_cost_usd": None if None in costs else round(sum(costs), 6),
               "grader_tokens": {k: sum((g["tokens"] or {}).get(k, 0) for g in spent)
                                 for k in ("input", "output", "cache_read", "cache_write")},
               "grader_model_calls": None if None in n_calls else sum(n_calls),
-              "grader_peak_context": max((g.get("peak_context") or 0 for g in spent), default=None) or None,
+              "grader_peak_context": max(peaks) if peaks else None,
               "read_outside_sandbox": sorted({p for g in spent for p in g["read_outside_sandbox"]}),
               "probes": probes,
               "runs": graded}
