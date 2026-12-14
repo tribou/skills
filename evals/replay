@@ -1210,7 +1210,7 @@ def change_size(patch):
 
 
 def check_exit(check_file):
-    codes = re.findall(r"^exit (\d+)", check_file.read_text(errors="replace"), re.M)
+    codes = re.findall(r"^exit (-?\d+)", check_file.read_text(errors="replace"), re.M)
     return int(codes[-1]) if codes else None
 
 
