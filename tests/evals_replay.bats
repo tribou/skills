@@ -235,6 +235,22 @@ PY
   [ "$top" = 100 ] && [ "$nice" -ge 95 ] && [ "$req" -le 79 ]
 }
 
+@test "replay: a check that times out fails the tests criterion, not skips it" {
+  printf '$ just test\n\nexit -15 (timed out) after 1800s\n' > "$BATS_TEST_TMPDIR/check.txt"
+  printf '$ just test\n\nexit 0 after 60s\n' > "$BATS_TEST_TMPDIR/base-check.txt"
+  run python3 - "$REPO/evals/replay" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.machinery, importlib.util, sys
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+r = importlib.util.module_from_spec(importlib.util.spec_from_loader("replay", loader))
+loader.exec_module(r)
+d = Path(sys.argv[2])
+print(r.tests_verdict(r.check_exit(d / "check.txt"), r.check_exit(d / "base-check.txt"), [], [])[0])
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = missed ]
+}
+
 @test "replay: a case adds its own probed criteria" {
   jq '.criteria = [{id: "K1", criterion: "README still reads readme", weight: "required", probe: "k1.sh"}]' \
     "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
