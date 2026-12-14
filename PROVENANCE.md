@@ -96,3 +96,11 @@ Where each imported skill and reference came from, so it can be diffed against u
 | session-pickup (from the session-pickup playbook) | `skills/session-pickup` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/session-pickup.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | autopilot-full (from the autopilot-full and shipping playbooks) | `skills/autopilot-full` | cursor/plugins | `pstack/skills/poteto-mode/playbooks/autopilot-full.md`, `pstack/skills/poteto-mode/playbooks/shipping.md` | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT |
 | security-review | `skills/security-review` | github/awesome-copilot | `skills/security-review` | `43a11657b19afaa96568f4736a14f80583b8f583` | MIT |
+| source-driven-development | `vendor/addyosmani/source-driven-development` | addyosmani/agent-skills | `skills/source-driven-development` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT |
+| deprecation-and-migration | `vendor/addyosmani/deprecation-and-migration` | addyosmani/agent-skills | `skills/deprecation-and-migration` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT |
+| node-deps-bumper (SKILL.md only) | `vendor/paulrberg/node-deps-bumper` | paulrberg/agent-skills | `skills/node-deps-bumper/SKILL.md` | `6fe20762231c601a93c7534ef2afca838d335b42` | MIT (upstream `LICENSE.md`) |
+| safe-refactor | `vendor/caveman/safe-refactor` | juliusbrussee/caveman | `skills/safe-refactor` | `c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97` | Apache-2.0 (root `LICENSE` and `NOTICE`; `NOTICE` cites `LICENSE-MIT`, kept too) |
+| migration | `vendor/caveman/migration` | juliusbrussee/caveman | `skills/migration` | `c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97` | Apache-2.0 (root `LICENSE` and `NOTICE`; `NOTICE` cites `LICENSE-MIT`, kept too) |
+| database-migrations | `vendor/ecc/database-migrations` | affaan-m/ecc | `skills/database-migrations` | `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` | MIT |
+| golang-refactoring (reference) | `vendor/reference/samber-golang-refactoring` | samber/cc-skills-golang | `skills/golang-refactoring` | `545e9d9aaf00df6a5ac8ff6c7bb3f977a6621bbf` | MIT |
+| operating-safely (reference) | `vendor/reference/riekelt-operating-safely` | riekelt/principal-engineer | `plugins/principal-engineer/skills/operating-safely` | `e805cfe00040fea4d0443ba3093c6707ee101e2e` | MIT (stated in the upstream README; no upstream LICENSE file) |
