@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Run a command that can reach only the paths it is given, plus the system
+folders any process needs, using Linux Landlock. No root needed. It also
+cannot open a Unix or MPTCP socket or connect over TCP except to the given ports, so it
+cannot ask an unconfined service (the systemd user bus, Docker, a local agent
+server) to read for it.
+
+  confine [--rw PATH]... [--ro PATH]... [--tcp PORT]... -- COMMAND...
+  confine --abi    print the kernel's Landlock version, 0 when it has none or this is not x86_64 Linux
+"""
+import argparse
+import ctypes
+import os
+import platform
+import shutil
+import struct
+import sys
+
+CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
+PR_SET_NO_NEW_PRIVS = 38
+RULE_PATH_BENEATH, RULE_NET_PORT = 1, 2
+NET_CONNECT_TCP = 1 << 1
+PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 22, 2
+AUDIT_ARCH_X86_64, X32_BIT, NR_SOCKET, NR_IO_URING_SETUP, EACCES = 0xC000003E, 0x40000000, 41, 425, 13
+AF_INET, AF_INET6, AF_NETLINK = 2, 10, 16
+PLAIN_PROTOCOLS = (0, 1, 6, 17, 58)
+EXECUTE, WRITE_FILE, READ_FILE, READ_DIR, TRUNCATE = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 14
+HANDLED = (1 << 15) - 1
+FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE
+READ = EXECUTE | READ_FILE | READ_DIR
+SYSTEM_READ = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt",
+               "/proc", "/sys", "/run", "/snap", "/home/linuxbrew")
+SYSTEM_WRITE = ("/dev",)
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+
+
+def abi():
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        return 0
+    return max(libc.syscall(CREATE_RULESET, None, 0, 1), 0)
+
+
+def fail(what):
+    err = ctypes.get_errno()
+    sys.exit(f"confine: {what}: {os.strerror(err)}")
+
+
+class SockFprog(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_char_p)]
+
+
+def allow_plain_sockets():
+    ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
+    # x32 numbers and io_uring would let a process open a socket without the socket() call checked below.
+    # Only plain IPv4 and IPv6 sockets, which Landlock's port rule covers, and netlink are allowed.
+    # Unix sockets reach local services by path, and MPTCP slips past the port rule.
+    program = [
+        (ld, 4), (jeq, AUDIT_ARCH_X86_64, None, "deny"),
+        (ld, 0), (jge, X32_BIT, "deny", None), (jeq, NR_IO_URING_SETUP, "deny", None),
+        (jeq, NR_SOCKET, None, "allow"),
+        (ld, 16), (jeq, AF_NETLINK, "allow", None), (jeq, AF_INET, "proto", None), (jeq, AF_INET6, "proto", "deny"),
+        ("proto",), (ld, 32), *((jeq, p, "allow", None) for p in PLAIN_PROTOCOLS[:-1]),
+        (jeq, PLAIN_PROTOCOLS[-1], "allow", "deny"),
+        ("allow",), (ret, 0x7FFF0000),
+        ("deny",), (ret, 0x00050000 | EACCES),
+    ]
+    labels, code = {}, []
+    for op in program:
+        if len(op) == 1:
+            labels[op[0]] = len(code)
+        else:
+            code.append(op)
+    packed = []
+    for i, op in enumerate(code):
+        if op[0] == jeq or op[0] == jge:
+            jt, jf = (0 if t is None else labels[t] - i - 1 for t in op[2:])
+            packed.append(struct.pack("HBBI", op[0], jt, jf, op[1]))
+        else:
+            packed.append(struct.pack("HBBI", op[0], 0, 0, op[1]))
+    fprog = SockFprog(len(packed), b"".join(packed))
+    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0):
+        fail("seccomp")
+
+
+def restrict(rw, ro, ports):
+    if abi() < 4:
+        sys.exit("confine: needs x86_64 Linux with Landlock 4 or later")
+    attr = struct.pack("QQ", HANDLED, NET_CONNECT_TCP)
+    ruleset = libc.syscall(CREATE_RULESET, attr, len(attr), 0)
+    if ruleset < 0:
+        fail("create ruleset")
+    for paths, rights in ((ro, READ), (rw, HANDLED)):
+        for path in paths:
+            if not os.path.exists(path):
+                continue
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            allowed = rights if os.path.isdir(path) else rights & FILE_ONLY
+            rule = struct.pack("=Qi", allowed, fd)
+            if libc.syscall(ADD_RULE, ruleset, RULE_PATH_BENEATH, rule, 0):
+                fail(f"allow {path}")
+            os.close(fd)
+    for port in ports:
+        if libc.syscall(ADD_RULE, ruleset, RULE_NET_PORT, struct.pack("=QQ", NET_CONNECT_TCP, port), 0):
+            fail(f"allow port {port}")
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) or libc.syscall(RESTRICT_SELF, ruleset, 0):
+        fail("restrict")
+    allow_plain_sockets()
+
+
+def main():
+    if sys.argv[1:] == ["--abi"]:
+        print(abi())
+        return
+    p = argparse.ArgumentParser(prog="confine", description=__doc__.split("\n\n")[0])
+    p.add_argument("--rw", action="append", default=[], help="read, write and run anything under PATH")
+    p.add_argument("--ro", action="append", default=[], help="read and run anything under PATH")
+    p.add_argument("--tcp", action="append", type=int, default=[], help="allow TCP connections to PORT")
+    p.add_argument("command", nargs="+")
+    args = p.parse_args()
+    program = shutil.which(args.command[0])
+    if not program:
+        sys.exit(f"confine: {args.command[0]}: command not found")
+    restrict(list(SYSTEM_WRITE) + args.rw, list(SYSTEM_READ) + args.ro, args.tcp)
+    os.execv(program, args.command)
+
+
+if __name__ == "__main__":
+    main()

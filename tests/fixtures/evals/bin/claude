@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+prompt="${*: -1}"
+# Tool lists take several values, so the real CLI reads a prompt only after --.
+[ "${*: -2:1}" = -- ] || { echo "prompt was read as a flag value" >&2; exit 1; }
+args="$*"
+model=unset
+while [ $# -gt 0 ]; do
+  [ "$1" = --model ] && model="$2"
+  shift
+done
+log="${EVALS_STUB_LOG:?}/claude-$$"
+mkdir -p "$log"
+printf '%s' "$prompt" > "$log/prompt"
+printf '%s\n' "$model" > "$log/model"
+env > "$log/env"
+pwd > "$log/cwd"
+printf '%s\n' "$args" > "$log/args"
+case "$prompt" in
+  /tstack*)
+    role=builder
+    git rev-parse HEAD > "$log/head"
+    git remote > "$log/remotes"
+    git rev-list --all --count > "$log/commits"
+    ls "$HOME/.claude/skills" > "$log/skills"
+    readlink "$HOME/.claude/skills/tstack" > "$log/tstack-link"
+    [ -n "${EVALS_STUB_READ:-}" ] && { cat "$EVALS_STUB_READ" > "$log/read" 2>&1 || true; }
+    if [ -n "${EVALS_STUB_DOCKER:-}" ]; then
+      printf '%s\n' "$DOCKER_HOST" > "$log/docker-host"
+      api="${DOCKER_HOST/tcp:/http:}/v1.45"
+      curl -sf -X POST -H 'Content-Type: application/json' -d '{"Image":"alpine","Cmd":["true"]}' \
+        "$api/containers/create" > "$log/docker-create"
+      curl -sf -X POST "$api/images/create?fromImage=busybox&tag=latest" > /dev/null
+      exec 3<>"/dev/tcp/127.0.0.1/${DOCKER_HOST##*:}"
+      printf 'POST /grpc HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n' >&3
+      read -r _ <&3
+      printf '\x04name\x0cbuilt:latest*\x05yours\x12\x07context' >&3
+      printf '%s\n' "$COMPOSE_PROJECT_NAME" > "$log/compose-project"
+      exec 3>&-
+    fi
+    if [ -n "${EVALS_STUB_BINARY:-}" ]; then
+      mkdir -p "$HOME/.claude/projects/p"
+      printf '%s/verify-skills.A\0\0\001\0w\004~f' "$(dirname "$HOME")" > "$HOME/.claude/projects/p/session.db"
+    fi
+    case "${EVALS_STUB_WORKTREE:-}" in
+      inside) git worktree add -q .worktrees/feat -b feat && cd .worktrees/feat ;;
+      outside) git worktree add -q "$EVALS_STUB_LOG/feat" -b feat && cd "$EVALS_STUB_LOG/feat" ;;
+    esac
+    echo "change from the builder" > feature.txt
+    [ -n "${EVALS_STUB_LATIN1:-}" ] && printf 'caf\xe9\n' > latin1.txt
+    if [ -n "${EVALS_STUB_STUCK:-}" ]; then
+      mkdir -p "$HOME/stuck" && touch "$HOME/stuck/f" && chmod 555 "$HOME/stuck"
+    fi
+    git add feature.txt ${EVALS_STUB_LATIN1:+latin1.txt}
+    git commit -qm "feat: add feature"
+    ;;
+  *"Write the grading criteria"*)
+    role=criteria
+    ls > "$log/workspace"
+    printf '%s\n' '[{"id":"C1","criterion":"Adds feature.txt"},{"id":"C2","criterion":"Keeps README"}]' > criteria.json
+    ;;
+  *"Grade each run"*)
+    role=grader
+    find . -type f | sort > "$log/workspace"
+    find . -type f -exec cat {} + > "$log/seen"
+    for d in runs/*/; do
+      jq -n --arg id "$(basename "$d")" \
+        '{id: $id, summary: "looks fine", criteria: [
+          {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "runs/\($id)/diff.patch"},
+          {id: "C2", verdict: "partial", reason: "README untouched", evidence: "check.txt"}]}'
+    done | jq -s '{runs: .}' > grades.json
+    if [ -n "${EVALS_STUB_BAD_GRADE:-}" ]; then
+      jq '.runs[0].score = 90 | .runs[0].criteria |= map(select(.id != "C2"))' grades.json > g && mv g grades.json
+    fi
+    ;;
+  *) role=unknown ;;
+esac
+echo "$role" > "$log/role"
+read_path=x
+[ "$role" = grader ] && [ -n "${EVALS_STUB_PEEK:-}" ] && read_path="${EVALS_STUB_PEEK//\$HOME/$HOME}"
+[ "$role" = builder ] && [ -n "${EVALS_STUB_BUILDER_PEEK:-}" ] && read_path="$EVALS_STUB_BUILDER_PEEK"
+jq -nc --arg p "$read_path" '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: $p}}]}}'
+if [ -n "${EVALS_STUB_USAGE:-}" ]; then
+  # stream-json repeats a message, with its usage, once per content block.
+  for m in m1 m1 m2; do
+    if [ "$m" = m1 ]; then u='{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 10}'
+    else u='{"input_tokens": 20, "output_tokens": 5, "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 5}'; fi
+    jq -nc --arg id "$m" --argjson u "$u" '{type: "assistant", message: {id: $id, content: [], usage: $u}}'
+  done
+fi
+jq -nc --arg m "claude-$model-9" '{type: "result", subtype: "success", total_cost_usd: 0.25,
+  modelUsage: {($m): {inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheCreationInputTokens: 10, costUSD: 0.25}}}'
+if [ "$role" = builder ] && [ -n "${EVALS_STUB_SLOW:-}" ]; then
+  jq -nc '{type: "assistant", message: {id: "m1", content: [], usage: {input_tokens: 3000, output_tokens: 10,
+    cache_read_input_tokens: 0, cache_creation_input_tokens: 0}}}'
+  sleep 60
+fi
