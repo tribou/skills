@@ -10,7 +10,7 @@ It needs `git`, `python3`, `claude` with a Claude Code login, `opencode` for ope
 
 ## Budget
 
-A replay can spend a lot. On the first case, a 600-line change, each build used 1 to 5 million tokens, most of them cache reads, and grading four builds used about 1 million. Before it builds, the runner prints the most the builds can use: the number of builds times the case's `max_tokens`. It waits for a yes, or `--yes`, when there is no cap or the total passes `--confirm-over` (20 million by default). Try a new case on one cheap model first, then set `max_tokens` from what that build used.
+A replay can spend a lot. On the first case, a 600-line change, each build used 1 to 5 million tokens, most of them cache reads, and grading with Opus cost about $1 to write the criteria and probes, then about $0.50 per build. Before it builds, the runner prints the most the builds can use: the number of builds times the case's `max_tokens`. It waits for a yes, or `--yes`, when there is no cap or the total passes `--confirm-over` (20 million by default). Try a new case on one cheap model first, then set `max_tokens` from what that build used.
 
 ## A case
 
@@ -68,6 +68,8 @@ A build's grade compares it with the change that shipped, on whether it works an
 5. **Score.** A criterion is worth 3 points when required and 1 when nice, met counts whole and partial half. Quality is the share of dimensions rated better or same. The grade is 70% criteria and 30% quality. A missed required criterion holds the grade at 69% or below, so a build that meets every requirement outranks one that misses any. Unverified items count neither way and are listed. A build with no required criterion confirmed gets no grade.
 
 `evals/replay grade <results> --new-criteria` writes new criteria and probes for a finished replay before grading it. A case can add its own criteria in `case.json` as `"criteria": [{"id": "K1", "criterion": "...", "weight": "required", "probe": "k1.sh"}]`, with the probe beside `case.json`.
+
+Grading the five builds of the first case twice with the same criteria and probes gave grades within 5 points of each other. The probe verdicts matched every time; the gaps came from the grader rating one quality dimension differently, and each such change moves a grade 5 points. A new criteria writer run can weigh and probe differently, so write the criteria once per case and reuse them with `--criteria`, or by copying `criteria.json` and `probes/` into a results folder before `grade`.
 
 The diff is the builder's change wherever it left it: the largest difference from `base` in any worktree, committed or not, or on any branch. The check runs on `base` plus that diff in a fresh copy.
 
