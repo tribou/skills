@@ -424,6 +424,57 @@ PY
   jq -e '.confined == true' "$(out_dir)/runs/claude-haiku/run.json"
 }
 
+@test "replay: the check cannot read the host home, but can read a path given with --allow" {
+  [ "$("$REPO/evals/confine" --abi)" -ge 4 ] || skip "this kernel has no Landlock 4"
+  mkdir -p "$HOME/dotfiles" "$HOME/shared"
+  echo shipped-answer > "$HOME/dotfiles/answer"
+  echo allowed-file > "$HOME/shared/file"
+  jq --arg secret "$HOME/dotfiles/answer" --arg shared "$HOME/shared/file" \
+    '.check = "cat \($secret); cat \($shared); echo check-ran"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE" --run claude:haiku --allow "$HOME/shared"
+  [ "$status" -eq 0 ]
+  for check in "$(out_dir)/base-check.txt" "$(out_dir)/runs/claude-haiku/check.txt"; do
+    grep -q "Permission denied" "$check"
+    ! grep -q shipped-answer "$check"
+    grep -q allowed-file "$check"
+    grep -q check-ran "$check"
+  done
+}
+
+@test "replay: the check connects to a local port only when the case lists it" {
+  [ "$("$REPO/evals/confine" --abi)" -ge 4 ] || skip "this kernel has no Landlock 4"
+  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  jq --argjson port "$port" '.check = "python3 -m http.server \($port) --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; curl -sf -o /dev/null http://127.0.0.1:\($port)/ && echo server-reached; kill %1"' \
+    "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  ! grep -q server-reached "$(out_dir)/base-check.txt"
+  jq --argjson port "$port" '.ports = [$port]' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  grep -q server-reached "$(out_dir)/base-check.txt"
+}
+
+@test "replay: a case's ports must be port numbers" {
+  jq '.ports = ["15680"]' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  replay run "$CASE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"ports in case.json must be a list of TCP port numbers"* ]]
+}
+
+@test "replay: the check reaches Docker through the gate" {
+  [ "$("$REPO/evals/confine" --abi)" -ge 4 ] || skip "this kernel has no Landlock 4"
+  sock="$BATS_TEST_TMPDIR/docker.sock"
+  python3 "$REPO/tests/fixtures/evals/fake-dockerd" "$sock" "$BATS_TEST_TMPDIR/docker.log" &
+  daemon=$!
+  until [ -S "$sock" ]; do sleep 0.1; done
+  jq '.check = "(exec 3<>/dev/tcp/127.0.0.1/${DOCKER_HOST##*:}) && echo gate-reached"' "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  DOCKER_HOST="unix://$sock" replay run "$CASE" --run claude:haiku
+  kill "$daemon"
+  [ "$status" -eq 0 ]
+  grep -q gate-reached "$(out_dir)/runs/claude-haiku/check.txt"
+}
+
 @test "replay: a build that reads a path given with --allow is not voided" {
   mkdir -p "$HOME/.cache/shared"
   export EVALS_STUB_BUILDER_PEEK="$HOME/.cache/shared/tool"
