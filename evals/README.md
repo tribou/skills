@@ -10,7 +10,7 @@ It needs `git`, `python3`, `claude` with a Claude Code login, `opencode` for ope
 
 ## Budget
 
-A replay can spend a lot. On the first case, a 600-line change, each build used 1 to 5 million tokens, most of them cache reads, and grading four builds used about 1 million. Before it builds, the runner prints the most the builds can use: the number of builds times the case's `max_tokens`. It waits for a yes, or `--yes`, when there is no cap or the total passes `--confirm-over` (20 million by default). Try a new case on one cheap model first, then set `max_tokens` from what that build used.
+A replay can spend a lot. On the first case, a 600-line change, each build used 1 to 5 million tokens, most of them cache reads, and grading with Opus cost about $1 to write the criteria and probes, then about $0.50 per build. Before it builds, the runner prints the most the builds can use: the number of builds times the case's `max_tokens`. It waits for a yes, or `--yes`, when there is no cap or the total passes `--confirm-over` (20 million by default). Try a new case on one cheap model first, then set `max_tokens` from what that build used.
 
 ## A case
 
@@ -34,6 +34,7 @@ A case is a folder with `case.json` and the ticket text:
 - `check` runs in the repo after each build, and once on `base` so the grader can tell old failures from new ones.
 - `runs` lists `HARNESS:MODEL` pairs, with `claude` or `opencode` as the harness. `--run` on the command line replaces the list.
 - `max_tokens` is optional: the most tokens one build may use, counting input, cache and output. The runner counts them from the build's live output and stops a build that passes the cap; the report says so. `--max-tokens` on the command line replaces it. Grading is not capped.
+- `criteria` is optional: criteria the case adds to the written ones, each with its own probe (see Grading).
 - `grader` is optional: a `HARNESS:MODEL` pair for the criteria writer and the grader, such as a model from another family than the builders. It defaults to `claude:opus`, and `--grader` on the command line replaces it.
 
 A case from a private repo stays out of this repo. Keep it under `~/.config/tstack/evals/cases/` and pass its path.
@@ -58,17 +59,25 @@ All runs of a case build side by side. Each build has a two-hour limit (`--timeo
 
 ## Grading
 
-1. A criteria writer reads only the ticket and writes `criteria.json` before any grading. `--criteria FILE` reuses one instead.
-2. The grader gets one folder: the ticket, the criteria, `shipped.patch`, the check output on `base`, and one folder per run holding `diff.patch` and `check.txt`. Run folders have random names and come in shuffled order, so it can't tell which model or harness built which.
-3. It gives each criterion a verdict (met, partial or missed) with a reason and evidence. A run's grade is the share of points, with partial worth half.
+A build's grade compares it with the change that shipped, on whether it works and on engineering quality.
+
+1. **Criteria and probes.** A criteria writer gets the ticket, the repo at `base` and the repo with the shipped change. It writes `criteria.json`, one criterion per thing the ticket asks for, each weighed `required` or `nice`. For each criterion about behavior, it writes a probe in `probes/`: a bash script that runs the behavior the way the ticket names it and exits 0 when it works, 1 when it doesn't, or 77 when it can't tell. Only a criterion about files nothing runs, such as CI config or docs, goes without one. A probe checks exit status and the effects the ticket states, never output wording or the arguments a build passes to other programs, so a build that meets the ticket another valid way still passes. It tests its probes with `evals/replay probe TREE SCRIPT` until each passes on the shipped change and, for something the ticket adds or fixes, fails on `base`. `--criteria FILE` reuses a `criteria.json` and the `probes/` folder beside it instead.
+2. **Runs.** Each probe runs on `base`, on the shipped change and on each build, in a fresh copy of the tree with an empty `HOME`, confined like a build but without Docker. A probe that does not pass on the shipped change is dropped, and the report says so. On a build, a pass meets the criterion, a failure or a 5-minute timeout misses it, and 77 leaves it unverified.
+3. **Tests.** The runner lists the tests in `base`, in the build and in the shipped change. A test the build removed, that the shipped change kept and that no new test resembles in body, is flagged in the report. The built-in criterion `T` is missed when the check fails where `base` passed, partial when a test was removed or weakened, and met otherwise.
+4. **Judging.** Each build gets its own grader session, which never sees the model or harness, nor the other builds. Its folder holds the ticket, the criteria, `shipped.patch`, the build's `diff.patch` and `check.txt`, the check on `base`, `facts.json` with the probe results, removed tests and change sizes, and the repo at `base` to compare patterns. It gives each criterion without a probe a verdict: met, partial, missed or unverified. It names any existing test the build weakened. It compares the build with the shipped change on edge cases, test quality, size and simplicity, readability, scope, and fit with the repo's patterns, rating each better, same, worse or unverified, with evidence from both patches.
+5. **Score.** A criterion is worth 3 points when required and 1 when nice, met counts whole and partial half. Quality is the share of dimensions rated better or same. The grade is 70% criteria and 30% quality. A missed required criterion holds the grade at 69% or below, so a build that meets every requirement outranks one that misses any. Unverified items count neither way and are listed. A build with no required criterion confirmed gets no grade.
+
+`evals/replay grade <results> --new-criteria` writes new criteria and probes for a finished replay before grading it. A case can add its own criteria in `case.json` as `"criteria": [{"id": "K1", "criterion": "...", "weight": "required", "probe": "k1.sh"}]`, with the probe beside `case.json`.
+
+Grading the five builds of the first case twice with the same criteria and probes gave grades within 5 points of each other. The probe verdicts matched every time; the gaps came from the grader rating one quality dimension differently, and each such change moves a grade 5 points. A new criteria writer run can weigh and probe differently, so write the criteria once per case and reuse them with `--criteria`, or by copying `criteria.json` and `probes/` into a results folder before `grade`.
 
 The diff is the builder's change wherever it left it: the largest difference from `base` in any worktree, committed or not, or on any branch. The check runs on `base` plus that diff in a fresh copy.
 
-Both agents use the case's `grader` (Claude Code Opus unless the case or `--grader` names another). Neither can run shell commands or reach the web. If the grader reads a path outside its throwaway `HOME`, the report names it.
+Both agents use the case's `grader` (Claude Code Opus unless the case or `--grader` names another). The criteria writer can run shell commands inside its sandbox; the grader cannot. Neither can reach the web. If the grader reads a path outside its throwaway `HOME`, the report names it.
 
 ## Results
 
-Results go to `~/.local/share/tstack/evals/<case>/<time>/` (`TSTACK_EVALS_DIR` moves them): `report.md`, then per run `run.json`, `prompt.txt`, `transcript.jsonl`, the harness's session files, `diff.patch` and `check.txt`, and `grading/` with the grades and the grader's transcript. They stay local, because this repo is public.
+Results go to `~/.local/share/tstack/evals/<case>/<time>/` (`TSTACK_EVALS_DIR` moves them): `report.md`, then per run `run.json`, `prompt.txt`, `transcript.jsonl`, the harness's session files, `diff.patch` and `check.txt`, and `grading/` with the grades and, per build, the grader's transcript, `facts.json` and `grade.json`. They stay local, because this repo is public.
 
 The report's `calls` column counts a build's model calls, and `peak context` is the largest single call: its input, cache read and cache write tokens. It shows how close a build came to the model's context window, which the token total hides. Claude Code reports each call in its transcript, and opencode in its session database. Where a harness reports no single call, the report shows `n/a`. `run.json` holds both as `model_calls` and `peak_context`, and the report's opening lines give the grader's.
 

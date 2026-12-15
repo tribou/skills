@@ -5,12 +5,12 @@ grade every build blind, and report grade, time, tokens and cost.
 import argparse
 import concurrent.futures
 import contextlib
+import difflib
 import fcntl
 import functools
 import http.client
 import json
 import os
-import random
 import re
 import secrets
 import shutil
@@ -32,6 +32,14 @@ OUT_ROOT = Path(os.environ.get("TSTACK_EVALS_DIR", Path.home() / ".local/share/t
 CACHE = Path(os.environ.get("TSTACK_EVALS_CACHE", Path.home() / ".cache/tstack/evals"))
 HARNESSES = ("claude", "opencode")
 VERDICTS = {"met": 1.0, "partial": 0.5, "missed": 0.0}
+WEIGHTS = {"required": 3, "nice": 1}
+QUALITY = {"edge_cases": "edge cases", "tests": "test quality", "size": "size and simplicity",
+           "readability": "readability", "scope": "scope", "fit": "fit with the repo's patterns"}
+RATINGS = {"better": 1.0, "same": 1.0, "worse": 0.0}
+REQUIREMENT_SHARE = 0.7
+MISSED_REQUIRED_CAP = 69
+PROBE_TIMEOUT = 300
+PROBE_EXITS = {"pass": 0, "fail": 1, "skip": 77, "timeout": 124}
 HOST_ENV = ("PATH", "TERM", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL")
 
 BUILD_PROMPT = """/tstack {ticket}
@@ -39,25 +47,31 @@ BUILD_PROMPT = """/tstack {ticket}
 ---
 This is an offline replay of a past ticket. The checkout has no GitHub remote and no GitHub login, and nobody will answer questions. Build and verify the change in this checkout and commit it. Skip every GitHub step: no push, pull request, issue comment or claim. Work only in this checkout and your home folder. Don't look for this repo or this change anywhere else on this machine or online."""
 
-CRITERIA_PROMPT = """Write the grading criteria for the ticket in ticket.md, the only file in this folder.
+CRITERIA_PROMPT = """Write the grading criteria and probes for the ticket in ticket.md. This folder holds ticket.md, base/ (the repo before the change) and shipped/ (the repo with the change that shipped for the ticket). Builders get only the ticket and the repo at base, never shipped/. A separate grader judges each build with your criteria. Tests and engineering quality are graded apart from them.
 
-Builders will get this ticket and change the repo it names. A separate grader will later judge each build against your criteria by reading its diff and the output of the repo's tests. Write one criterion per thing the ticket asks for, including each acceptance item and each bound, plus any criterion a careful reviewer would add (tests for the change, no unrelated edits). Each must be checkable from a diff and test output.
+1. Write one criterion per thing the ticket asks for: each acceptance item, each bound, and each command or behavior the ticket names. Weigh it "required" when the ticket asks for it, including every command the ticket says is broken, or "nice" when only a careful reviewer would.
+2. For every criterion about behavior, write probes/<id>.sh: a bash script that runs the behavior the way the ticket names it, and exits 0 when it works, 1 when it doesn't, or 77 when it can't tell. Only a criterion about files nothing runs, such as CI config, docs or the presence of tests, goes without a probe. Where the ticket names an option, probe each form it names and the forms a user would expect to work with it, such as a list of values. It starts in a copy of the repo with an empty HOME, under the same sandbox as the builds: HTTPS only, no sudo, no Docker, and nothing readable outside the repo, HOME, the toolchain and system folders such as /usr and /etc (/var is out). Set up in HOME whatever the ticket's scenario needs.
+3. A probe must pass on any build that meets the ticket, not only on shipped/. Run the real commands where the sandbox allows, and check exit status and the effects the ticket states. Never check output wording, file and function names that only shipped/ uses, or the arguments a build passes to other programs: builds can call them in different valid ways, such as an alias of a subcommand. Where the sandbox blocks a step the ticket doesn't ask about, such as sudo or a system package manager, put a stub for it first on PATH inside the probe.
+4. Run each probe with `{replay} probe shipped probes/<id>.sh` and `{replay} probe base probes/<id>.sh`. It must pass on shipped/, and a probe for something the ticket adds or fixes must fail on base/. Fix the probe until both hold, or set its probe to null.
 
-Write criteria.json in this folder: a JSON array of {"id": "C1", "criterion": "<one sentence>"}, ids C1, C2 and so on. Then reply done."""
+Write criteria.json in this folder: a JSON array of {{"id": "C1", "criterion": "<one sentence>", "weight": "required" or "nice", "probe": "C1.sh" or null}}, ids C1, C2 and so on. Then reply done."""
 
-GRADE_PROMPT = """Grade each run of one ticket. This folder holds:
+GRADE_PROMPT = """Grade one build of a ticket against the change that shipped for it. This folder holds:
 
-- ticket.md: the ticket every builder got.
-- criteria.json: the criteria to grade against, written from the ticket before any build.
-- shipped.patch: the change that shipped for this ticket. It is one good answer, not the only one.
-- base-check.txt: the check command's output before any change, so you can tell old failures from new ones.
-- runs/<id>/diff.patch: one build's change against the same base, and runs/<id>/check.txt: the check command's output with that change applied.
+- ticket.md: the ticket the builder got.
+- criteria.json: the criteria. A probe already ran the build for those with "judge": false; judge the rest.
+- shipped.patch: the change that shipped. It is one good answer, not the only one.
+- build/diff.patch: the build's change against the same base, and build/check.txt: the repo's check with it applied. base-check.txt is the check before any change.
+- facts.json: measured facts: each probe's result on base, shipped and the build, the existing tests the build removed, and the size of each change.
+- repo/: the repo at base, to see its existing patterns.
 
-Grade the runs in this order: {order}.
+Judge the change, not what a builder claimed. Read only files in this folder.
 
-Judge the change in diff.patch and the check output, not commit messages or what a builder claimed. Read only files in this folder. For every run and every criterion give a verdict (met, partial or missed), a reason a reviewer can confirm in a sentence or two, and evidence naming the file and the hunk or line that shows it.
+1. For each criterion with "judge": true, give a verdict: met, partial or missed, or unverified when the files can't settle it. Never mark a build down for what you can't confirm.
+2. Name each existing test the build weakens without the ticket asking for it: an assertion removed or loosened, or a case skipped. facts.json already lists removed tests.
+3. Compare the build with shipped.patch on each quality dimension: {dimensions}. Rate it better, same, worse, or unverified, with evidence a reviewer can check: the file and hunk in each patch.
 
-Write grades.json in this folder as {{"runs": [{{"id": "<id>", "summary": "<two sentences>", "criteria": [{{"id": "C1", "verdict": "met", "reason": "...", "evidence": "..."}}]}}]}}, then reply done."""
+Write grade.json in this folder as {{"summary": "<two sentences>", "criteria": [{{"id": "C3", "verdict": "met", "reason": "...", "evidence": "..."}}], "weakened_tests": [{{"test": "<file>: <name>", "evidence": "..."}}], "quality": [{{"id": "edge_cases", "rating": "same", "evidence": "..."}}]}}, then reply done."""
 
 
 def die(msg, code=2):
@@ -91,6 +105,10 @@ def load_case(case_dir):
         die(f"case.json is missing: {', '.join(missing)}")
     case["name"] = Path(case_dir).resolve().name
     case["ticket_text"] = (Path(case_dir) / case["ticket"]).read_text()
+    for c in case.get("criteria", []):
+        if not (c.get("id") and c.get("criterion") and c.get("weight") in WEIGHTS):
+            die(f"each criterion in case.json needs an id, a criterion and a weight of {' or '.join(WEIGHTS)}")
+        c["probe"] = (Path(case_dir) / c["probe"]).read_text() if c.get("probe") else None
     return case
 
 
@@ -617,7 +635,7 @@ def free_port():
 
 CLAUDE_TOOLS = {
     "build": ["--permission-mode", "bypassPermissions", "--disallowedTools", "WebFetch,WebSearch"],
-    "criteria": ["--allowedTools", "Read,Write"],
+    "criteria": ["--allowedTools", "Read,Glob,Grep,Write,Edit,Bash"],
     "grade": ["--allowedTools", "Read,Glob,Grep,Write"],
 }
 
@@ -626,7 +644,7 @@ def harness_cmd(spec, role, prompt, sandbox, pass_env):
     if spec["harness"] == "claude":
         cmd, extra = claude(spec["model"], prompt, CLAUDE_TOOLS[role], pass_env)
         return cmd, extra, []
-    denied = ["webfetch", "websearch"] + ([] if role == "build" else ["shell"])
+    denied = ["webfetch", "websearch"] + ([] if role in ("build", "criteria") else ["shell"])
     config = sandbox / ".config/opencode/opencode.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps({"permissions": [
@@ -1026,21 +1044,34 @@ def largest_change(project, base):
     return patch, where if patch else None
 
 
+def patched_tree(base_copy, patch, dest, log=subprocess.DEVNULL):
+    shutil.copytree(base_copy, dest, symlinks=True)
+    if not patch:
+        return True
+    return not subprocess.run(["git", "apply", "--binary", "-"], input=patch, cwd=dest,
+                              stdout=log, stderr=subprocess.STDOUT).returncode
+
+
+@contextlib.contextmanager
+def case_trees(case):
+    src = repo_with_commits(case["repo"], [case["base"], case["shipped"]["commit"]])
+    with tempfile.TemporaryDirectory() as tmp:
+        base_copy = Path(tmp) / "base"
+        checkout_base_only(src, case["base"], base_copy)
+        yield src, base_copy
+
+
 def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
     if not case.get("check"):
         out_file.write_text("no check command in case.json\n")
         return
     with tempfile.TemporaryDirectory() as tmp:
         tree, home = Path(tmp) / "tree", Path(tmp) / "home"
-        shutil.copytree(base_copy, tree, symlinks=True)
         (home / "tmp").mkdir(parents=True)
         with open(out_file, "w") as out:
-            if patch:
-                applied = subprocess.run(["git", "apply", "--binary", "-"], input=patch,
-                                         cwd=tree, stdout=out, stderr=subprocess.STDOUT)
-                if applied.returncode:
-                    out.write("\nthe diff did not apply to base; check not run\n")
-                    return
+            if not patched_tree(base_copy, patch, tree, out):
+                out.write("\nthe diff did not apply to base; check not run\n")
+                return
             out.write(f"$ {case['check']}\n")
             out.flush()
             gate = DockerGate(sweep.path, sweep) if sweep else None
@@ -1055,27 +1086,69 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
                     gate.close()
 
 
-def write_criteria(case, out, grader, pass_env, allow, logins):
+def run_probe(tree, script):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        tmp = Path(tmp)
+        copy, home = tmp / "tree", tmp / "home"
+        shutil.copytree(tree, copy, symlinks=True)
+        (home / "tmp").mkdir(parents=True)
+        (tmp / "probe.sh").write_text(script)
+        with tempfile.TemporaryFile(dir=tmp) as out:
+            code, stop, seconds = timed(confined(["bash", str(tmp / "probe.sh")], tmp, ()), copy, clean_env(home, ()),
+                                        out, subprocess.STDOUT, PROBE_TIMEOUT)
+            out.seek(0)
+            tail = out.read().decode(errors="replace").splitlines()[-20:]
+    result = "timeout" if stop else {0: "pass", PROBE_EXITS["skip"]: "skip"}.get(code, "fail")
+    return {"result": result, "exit": code, "seconds": seconds, "output": tail}
+
+
+def write_criteria(case, out, grader, pass_env, allow, logins, base_copy):
     sandbox = launch(out / "grading", "criteria-sandbox")
     try:
         project = sandbox / "project"
         shutil.rmtree(project)
         project.mkdir()
         (project / "ticket.md").write_text(case["ticket_text"])
-        cmd, extra, ports = harness_cmd(grader, "criteria", CRITERIA_PROMPT, sandbox, pass_env)
-        with logins.lent(grader, sandbox), open(out / "grading/criteria-transcript.jsonl", "w") as t:
+        shutil.copytree(base_copy, project / "base", symlinks=True)
+        if not patched_tree(base_copy, (out / "shipped.patch").read_bytes(), project / "shipped"):
+            die("shipped.patch does not apply to base")
+        (project / "probes").mkdir()
+        prompt = CRITERIA_PROMPT.format(replay=REPO / "evals/replay")
+        cmd, extra, ports = harness_cmd(grader, "criteria", prompt, sandbox, pass_env)
+        transcript = out / "grading/criteria-transcript.jsonl"
+        log(f"criteria: writing criteria and probes with {grader['harness']}:{grader['model']}")
+        with logins.lent(grader, sandbox), open(transcript, "w") as t:
             timed(confined(cmd, sandbox, allow, ports), project, clean_env(sandbox, pass_env, **extra),
                   t, subprocess.DEVNULL, None)
         try:
             criteria = json.loads((project / "criteria.json").read_text())
-            usable = criteria and all(c.get("id") and c.get("criterion") for c in criteria)
-        except (OSError, ValueError, AttributeError):
+            usable = criteria and all(c.get("id") and c.get("criterion") and c.get("weight") in WEIGHTS
+                                      and (not c.get("probe") or (project / "probes" / c["probe"]).is_file())
+                                      for c in criteria)
+        except (OSError, ValueError, AttributeError, TypeError):
             usable = False
         if not usable:
-            die(f"the criteria writer left no usable criteria.json; see {out}/grading/criteria-transcript.jsonl", 1)
+            die(f"the criteria writer left no usable criteria.json; see {transcript}", 1)
         (out / "criteria.json").write_text(json.dumps(criteria, indent=2) + "\n")
+        shutil.rmtree(out / "probes", ignore_errors=True)
+        shutil.copytree(project / "probes", out / "probes")
+        tokens, cost, _ = usage(grader, transcript, sandbox)
+        return {"cost_usd": cost, "tokens": tokens}
     finally:
         cleanup(sandbox)
+
+
+def load_criteria(out, case):
+    criteria = []
+    for c in json.loads((out / "criteria.json").read_text()):
+        probe = (out / "probes" / c["probe"]).read_text() if c.get("probe") else None
+        criteria.append({"id": c["id"], "criterion": c["criterion"], "weight": c.get("weight", "required"),
+                         "probe": probe})
+    criteria += case.get("criteria", [])
+    ids = [c["id"] for c in criteria]
+    if len(set(ids)) < len(ids) or "T" in ids:
+        die(f"criterion ids must be unique and not T: {', '.join(ids)}")
+    return criteria
 
 
 def outside_reads(transcript, folder):
@@ -1097,70 +1170,208 @@ def outside_reads(transcript, folder):
     return sorted(hits)
 
 
-def grade(out, grader, pass_env, allow, logins):
-    case = json.loads((out / "case.json").read_text())
-    runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
-    key = {f"run-{secrets.token_hex(3)}": r["slug"] for r in random.sample(runs, len(runs))}
-    sandbox = launch(out / "grading", "grader-sandbox")
+TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|[._-](test|spec)\.\w+$|(^|/)test_[^/]*$|\.bats$")
+TEST_DEF = re.compile(r"""^[ \t]*(?:@test\s+(["'])(?P<bats>.+?)\1|def\s+(?P<py>test\w*)\s*\(|func\s+(?P<go>Test\w*)\s*\("""
+                      r"""|(?:it|test)\s*\(\s*(["'`])(?P<js>.+?)\5)""", re.M)
+
+
+def tests_in(tree):
+    found = {}
+    for path in sorted(Path(tree).rglob("*")):
+        rel = path.relative_to(tree).as_posix()
+        if ".git/" in f"{rel}/" or "node_modules/" in rel or not TEST_FILE.search(rel) or not path.is_file():
+            continue
+        text = path.read_text(errors="replace")
+        defs = list(TEST_DEF.finditer(text))
+        for m, end in zip(defs, [d.start() for d in defs[1:]] + [len(text)]):
+            name = m["bats"] or m["py"] or m["go"] or m["js"]
+            found[f"{rel}: {name}"] = text[m.end():end].strip()
+    return found
+
+
+def removed_tests(base_tests, build_tests, shipped_tests):
+    new_bodies = [body for name, body in build_tests.items() if name not in base_tests]
+    return [name for name, body in base_tests.items()
+            if name not in build_tests and name in shipped_tests
+            and not any(difflib.SequenceMatcher(None, body, b).ratio() >= 0.8 for b in new_bodies)]
+
+
+def change_size(patch):
+    size = {"files": 0, "added": 0, "removed": 0, "test_added": 0, "test_removed": 0}
+    test = False
+    for line in patch.decode(errors="replace").splitlines():
+        if line.startswith("diff --git "):
+            size["files"] += 1
+            test = bool(TEST_FILE.search(line.rsplit(" b/", 1)[-1]))
+        elif line[:1] in ("+", "-") and line[:4] not in ("+++ ", "--- "):
+            key = "added" if line[0] == "+" else "removed"
+            size[f"test_{key}" if test else key] += 1
+    return size
+
+
+def check_exit(check_file):
+    codes = re.findall(r"^exit (-?\d+)", check_file.read_text(errors="replace"), re.M)
+    return int(codes[-1]) if codes else None
+
+
+def tests_verdict(build_exit, base_exit, removed, weakened):
+    if build_exit is None:
+        return "unverified", "the check did not run"
+    if build_exit and base_exit == 0:
+        return "missed", f"the check exits {build_exit} where base exits 0"
+    if removed or weakened:
+        return "partial", f"the check exits {build_exit}, but existing tests were removed or weakened"
+    return "met", f"the check exits {build_exit}{'' if build_exit == 0 else ', as on base'}"
+
+
+def judge(out, folder, grader, pass_env, allow, logins):
+    sandbox = launch(out / "grading", f"grader-{secrets.token_hex(3)}")
     try:
+        shutil.rmtree(sandbox / "project")
+        shutil.copytree(folder, sandbox / "project", symlinks=True)
         folder = sandbox / "project"
-        shutil.rmtree(folder)
-        folder.mkdir()
-        (folder / "ticket.md").write_text(case["ticket_text"])
-        for name in ("criteria.json", "shipped.patch", "base-check.txt"):
-            shutil.copy(out / name, folder / name)
-        for anon, slug in key.items():
-            (folder / "runs" / anon).mkdir(parents=True)
-            for name in ("diff.patch", "check.txt"):
-                shutil.copy(out / "runs" / slug / name, folder / "runs" / anon / name)
-        prompt = GRADE_PROMPT.format(order=", ".join(key))
+        prompt = GRADE_PROMPT.format(dimensions=", ".join(f"{k} ({v})" for k, v in QUALITY.items()))
         (out / "grading/prompt.txt").write_text(prompt + "\n")
         cmd, extra, ports = harness_cmd(grader, "grade", prompt, sandbox, pass_env)
-        transcript = out / "grading/transcript.jsonl"
-        name = f"{grader['harness']}:{grader['model']}"
-        log(f"grade: {len(key)} runs with {name}")
+        transcript = folder.parent / "transcript.jsonl"
         with logins.lent(grader, sandbox), open(transcript, "w") as t:
             timed(confined(cmd, sandbox, allow, ports), folder, clean_env(sandbox, pass_env, **extra),
                   t, subprocess.DEVNULL, None)
-        raw, graded = folder / "grades.json", {}
-        if raw.exists():
-            shutil.copy(raw, out / "grading/raw-grades.json")
-            text = raw.read_text()
-            for anon, slug in key.items():
-                text = text.replace(anon, slug)
-            try:
-                graded = {g["id"]: g for g in json.loads(text)["runs"]}
-            except (ValueError, KeyError, TypeError):
-                log("grade: grades.json is not in the asked shape; see grading/raw-grades.json")
-        criteria = [c["id"] for c in json.loads((out / "criteria.json").read_text())]
-        grades = {}
-        for anon, slug in key.items():
-            grades[slug] = score(graded.get(slug), criteria) | {"anon_id": anon}
+        try:
+            raw = json.loads((folder / "grade.json").read_text())
+        except (OSError, ValueError):
+            raw = None
         tokens, cost, _ = usage(grader, transcript, sandbox)
-        context = calls(grader, transcript, sandbox)
         if grader["harness"] == "claude":
             outside = outside_reads(transcript, folder)
         else:
             outside = host_reads([transcript.read_bytes()], sandbox, allow)
-        result = {"grader": name, "order": list(key.values()), "grader_cost_usd": cost,
-                  "grader_tokens": tokens, **{f"grader_{k}": v for k, v in context.items()},
-                  "read_outside_sandbox": outside,
-                  "runs": grades}
-        (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
+        spent = {"cost_usd": cost, "tokens": tokens, **calls(grader, transcript, sandbox), "read_outside_sandbox": outside}
+        return raw, transcript.read_bytes(), spent
     finally:
         cleanup(sandbox)
 
 
-def score(entry, criteria):
-    if not entry:
-        return {"error": "the grader gave no grade for this run"}
-    verdicts = {c.get("id"): c for c in entry.get("criteria", [])}
-    missing = [c for c in criteria if verdicts.get(c, {}).get("verdict") not in VERDICTS]
+def grade_run(out, run, case, criteria, probes, trees, grader, pass_env, allow, logins):
+    run_dir = out / "runs" / run["slug"]
+    base_copy, base_tests, shipped_tests = trees
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        tree = tmp / "tree"
+        applied = patched_tree(base_copy, (run_dir / "diff.patch").read_bytes(), tree)
+        ran = {}
+        for c in criteria:
+            if probes.get(c["id"], {}).get("valid"):
+                ran[c["id"]] = run_probe(tree, c["probe"]) if applied else {
+                    "result": "fail", "exit": None, "seconds": 0, "output": ["the diff did not apply to base"]}
+        removed = removed_tests(base_tests, tests_in(tree), shipped_tests) if applied else []
+        folder = tmp / "folder"
+        (folder / "build").mkdir(parents=True)
+        (folder / "ticket.md").write_text(case["ticket_text"])
+        for name in ("shipped.patch", "base-check.txt"):
+            shutil.copy(out / name, folder / name)
+        for name in ("diff.patch", "check.txt"):
+            shutil.copy(run_dir / name, folder / "build" / name)
+        shutil.copytree(base_copy, folder / "repo", symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        (folder / "criteria.json").write_text(json.dumps(
+            [{"id": c["id"], "criterion": c["criterion"], "weight": c["weight"], "judge": c["id"] not in ran}
+             for c in criteria], indent=2) + "\n")
+        facts = {"probes": {i: {"base": probes[i]["base"]["result"], "shipped": probes[i]["shipped"]["result"],
+                                "build": r["result"], "build_output": r["output"]} for i, r in ran.items()},
+                 "tests_removed": removed,
+                 "size": {"build": change_size((run_dir / "diff.patch").read_bytes()),
+                          "shipped": change_size((out / "shipped.patch").read_bytes())}}
+        (folder / "facts.json").write_text(json.dumps(facts, indent=2) + "\n")
+        raw, transcript, spent = judge(out, folder, grader, pass_env, allow, logins)
+    graded = out / "grading/runs" / run["slug"]
+    graded.mkdir(parents=True, exist_ok=True)
+    (graded / "transcript.jsonl").write_bytes(transcript)
+    (graded / "facts.json").write_text(json.dumps(facts, indent=2) + "\n")
+    if raw is None:
+        return {"error": "the grader gave no grade for this build", **spent}
+    (graded / "grade.json").write_text(json.dumps(raw, indent=2) + "\n")
+    try:
+        judged = {v["id"]: v for v in raw.get("criteria", []) if v.get("id") not in ran}
+        weakened = [w for w in raw.get("weakened_tests", []) if isinstance(w, dict)]
+        verdicts = [{"id": i, "verdict": {"pass": "met", "skip": "unverified"}.get(r["result"], "missed"),
+                     "source": "run", "reason": f"probe {r['result']} after {r['seconds']}s",
+                     "evidence": r["output"][-1] if r["output"] else ""} for i, r in ran.items()]
+        verdicts += [{**judged[c["id"]], "source": "read"} for c in criteria if c["id"] in judged]
+        verdict, reason = tests_verdict(check_exit(run_dir / "check.txt"), check_exit(out / "base-check.txt"),
+                                        removed, weakened)
+        verdicts.append({"id": "T", "verdict": verdict, "source": "run", "reason": reason, "evidence": "check.txt"})
+        everything = criteria + [{"id": "T", "weight": "required"}]
+        order = [c["id"] for c in everything]
+        verdicts.sort(key=lambda v: order.index(v["id"]))
+        result = score(verdicts, everything, raw.get("quality", []))
+    except (AttributeError, KeyError, TypeError):
+        return {"error": "grade.json is not in the asked shape; see its copy in grading/runs", **spent}
+    return {"summary": raw.get("summary"), **result, "tests_removed": removed, "weakened_tests": weakened, **spent}
+
+
+def grade(out, grader, pass_env, allow, logins, new_criteria=False):
+    case = json.loads((out / "case.json").read_text())
+    runs = [json.loads(p.read_text()) for p in sorted((out / "runs").glob("*/run.json"))]
+    shutil.rmtree(out / "grading/runs", ignore_errors=True)
+    with case_trees(case) as (_, base_copy):
+        written = write_criteria(case, out, grader, pass_env, allow, logins, base_copy) if new_criteria else None
+        criteria = load_criteria(out, case)
+        with tempfile.TemporaryDirectory() as tmp:
+            shipped = Path(tmp) / "shipped"
+            patched_tree(base_copy, (out / "shipped.patch").read_bytes(), shipped)
+            probes = {}
+            for c in criteria:
+                if c["probe"]:
+                    on = {"base": run_probe(base_copy, c["probe"]), "shipped": run_probe(shipped, c["probe"])}
+                    probes[c["id"]] = {**on, "valid": on["shipped"]["result"] == "pass"}
+            trees = (base_copy, tests_in(base_copy), tests_in(shipped))
+        name = f"{grader['harness']}:{grader['model']}"
+        log(f"grade: {len(runs)} builds with {name}, one grader each")
+        with concurrent.futures.ThreadPoolExecutor(max(len(runs), 1)) as pool:
+            try:
+                graded = dict(zip([r["slug"] for r in runs], pool.map(
+                    lambda run: grade_run(out, run, case, criteria, probes, trees, grader, pass_env, allow, logins),
+                    runs)))
+            except BaseException:
+                STOP.set()
+                raise
+    spent = [g for g in graded.values() if "cost_usd" in g]
+    costs = [g["cost_usd"] for g in spent]
+    n_calls = [g.get("model_calls") for g in spent]
+    peaks = [g["peak_context"] for g in spent if g.get("peak_context")]
+    result = {"grader": name,
+              "criteria_writer": written,
+              "grader_cost_usd": None if None in costs else round(sum(costs), 6),
+              "grader_tokens": {k: sum((g["tokens"] or {}).get(k, 0) for g in spent)
+                                for k in ("input", "output", "cache_read", "cache_write")},
+              "grader_model_calls": None if None in n_calls else sum(n_calls),
+              "grader_peak_context": max(peaks) if peaks else None,
+              "read_outside_sandbox": sorted({p for g in spent for p in g["read_outside_sandbox"]}),
+              "probes": probes,
+              "runs": graded}
+    (out / "grading/grades.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def score(verdicts, criteria, quality):
+    weight = {c["id"]: WEIGHTS[c["weight"]] for c in criteria}
+    given = {v.get("id"): v for v in verdicts if v.get("verdict") in (*VERDICTS, "unverified")}
+    missing = [i for i in weight if i not in given]
+    rated = {q.get("id"): q for q in quality if q.get("rating") in (*RATINGS, "unverified")}
+    missing += [f"quality {k}" for k in QUALITY if k not in rated]
     if missing:
-        kept = {k: v for k, v in entry.items() if k != "score"}
-        return {**kept, "error": f"no valid verdict for {', '.join(missing)}"}
-    points = sum(VERDICTS[verdicts[c]["verdict"]] for c in criteria)
-    return {**entry, "score": round(100 * points / len(criteria))}
+        return {"criteria": verdicts, "quality": quality, "error": f"no valid verdict for {', '.join(missing)}"}
+    checked = [i for i in weight if given[i]["verdict"] != "unverified"]
+    unverified = [i for i in weight if i not in checked] + [k for k in QUALITY if rated[k]["rating"] == "unverified"]
+    result = {"criteria": verdicts, "quality": [rated[k] for k in QUALITY], "unverified": unverified}
+    if not any(weight[i] == WEIGHTS["required"] for i in checked):
+        return {**result, "score": None, "error": "no required criterion could be confirmed"}
+    requirements = sum(weight[i] * VERDICTS[given[i]["verdict"]] for i in checked) / sum(weight[i] for i in checked)
+    ratings = [RATINGS[rated[k]["rating"]] for k in QUALITY if rated[k]["rating"] != "unverified"]
+    share = REQUIREMENT_SHARE if ratings else 1.0
+    points = share * requirements + (1 - share) * (sum(ratings) / len(ratings) if ratings else 0)
+    missed = [i for i in checked if weight[i] == WEIGHTS["required"] and given[i]["verdict"] == "missed"]
+    return {**result, "score": min(round(100 * points), MISSED_REQUIRED_CAP if missed else 100),
+            "missed_required": missed}
 
 
 def count(n):
@@ -1189,7 +1400,8 @@ def render(dirs, relative_to=None):
             tokens_out = f"{t['output']:,}" if t else "n/a"
             cost = "n/a" if run.get("cost_usd") is None else f"${run['cost_usd']:.2f}"
             n_calls, peak = (count(run.get(k)) for k in ("model_calls", "peak_context"))
-            grade_text = f"{g['score']}%" if "score" in g else ("error" if g else "not graded")
+            grade_text = (f"{g['score']}%" if g.get("score") is not None else "unconfirmed" if "score" in g
+                          else "error" if g else "not graded")
             if run.get("read_outside_sandbox"):
                 grade_text = "void"
             elif run.get("confined") is False:
@@ -1216,7 +1428,24 @@ def render(dirs, relative_to=None):
             if g.get("summary"):
                 details.append(f"{g['summary']}\n")
             for c in g.get("criteria", []):
-                details.append(f"- {c.get('id')} {c.get('verdict')}: {c.get('reason')} ({c.get('evidence')})")
+                how = "run" if c.get("source") == "run" else "reading"
+                details.append(f"- {c.get('id')} {c.get('verdict')} by {how}: {c.get('reason')} ({c.get('evidence')})")
+            notes = [f"Missed required: {', '.join(g['missed_required'])}, so the grade is at most {MISSED_REQUIRED_CAP}%."
+                     if g.get("missed_required") else "",
+                     f"Removed tests: {', '.join(g['tests_removed'])}" if g.get("tests_removed") else "",
+                     "Weakened tests: " + "; ".join(f"{w.get('test')} ({w.get('evidence')})" for w in g["weakened_tests"])
+                     if g.get("weakened_tests") else "",
+                     f"Unverified: {', '.join(g['unverified'])}" if g.get("unverified") else "",
+                     f"Grading this build cost ${g['cost_usd']:.2f}." if g.get("cost_usd") is not None else ""]
+            details += [f"\n{n}" for n in notes if n]
+            if g.get("quality"):
+                details.append("\nQuality against the shipped change:\n")
+                details += [f"- {QUALITY.get(q.get('id'), q.get('id'))}: {q.get('rating')} ({q.get('evidence')})"
+                            for q in g["quality"]]
+        for i, probe in grades.get("probes", {}).items():
+            if not probe["valid"]:
+                details.append(f"\n{i}'s probe failed on the shipped change ({probe['shipped']['result']}), "
+                               f"so {i} was judged by reading.")
         if grades.get("read_outside_sandbox"):
             details.append(f"\nThe {case['name']} grader read outside its sandbox: {', '.join(grades['read_outside_sandbox'])}")
     head = ["| case | harness | model | grade | time | tokens in | tokens out | calls | peak context | cost | evidence |",
@@ -1226,6 +1455,14 @@ def render(dirs, relative_to=None):
 
 def shipped_as(shipped):
     return f"PR #{shipped['pr']}" if shipped.get("pr") else shipped["commit"][:12]
+
+
+def grading_cost(grades):
+    writer, total, n = grades.get("criteria_writer"), grades.get("grader_cost_usd"), len(grades.get("runs", {}))
+    text = f"Writing the criteria and probes cost ${writer['cost_usd']:.2f}. " if writer and writer.get("cost_usd") is not None else ""
+    if total is not None and n:
+        text += f"Grading cost ${total:.2f}, ${total / n:.2f} per build. "
+    return text
 
 
 def grader_calls(grades):
@@ -1244,7 +1481,7 @@ def report(out):
     intro = (f"# Replay of {case['name']}\n\n{case['repo']} at {case['base'][:12]}, shipped as "
              f"{shipped_as(case['shipped'])}. "
              f"Graded by {grades.get('grader', 'nobody yet')} against [criteria.json](criteria.json). "
-             f"{grader_calls(grades)}"
+             f"{grading_cost(grades)}{grader_calls(grades)}"
              f"Cost is what the harness reported: Claude Code reports list price, even on a subscription.\n\n")
     (out / "report.md").write_text(intro + render([out], relative_to=out))
 
@@ -1275,12 +1512,9 @@ def cmd_run(args):
 
 
 def replay(args, case, runs, cap, out, logins):
-    src = repo_with_commits(case["repo"], [case["base"], case["shipped"]["commit"]])
     sweep = DockerSweep(docker) if (docker := docker_socket()) else None
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            base_copy = Path(tmp) / "base"
-            checkout_base_only(src, case["base"], base_copy)
+        with case_trees(case) as (src, base_copy):
             check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout, sweep)
             for run in runs:
                 (out / "runs" / run["slug"]).mkdir()
@@ -1305,26 +1539,35 @@ def replay(args, case, runs, cap, out, logins):
                     patch.write_bytes(b"")
                 check_patched_copy(case, base_copy, patch.read_bytes(), run_dir / "check.txt",
                                    args.check_timeout, sweep)
+            (out / "shipped.patch").write_bytes(git_bytes("diff", "--binary", case["base"], case["shipped"]["commit"],
+                                                          cwd=src))
     finally:
         if sweep:
             sweep.finish(out)
-    (out / "shipped.patch").write_bytes(git_bytes("diff", "--binary", case["base"], case["shipped"]["commit"], cwd=src))
     if args.criteria:
         shutil.copy(args.criteria, out / "criteria.json")
-    else:
-        write_criteria(case, out, grader_of(args, case), args.pass_env, args.allow, logins)
-    grade(out, grader_of(args, case), args.pass_env, args.allow, logins)
+        if (probes := Path(args.criteria).parent / "probes").is_dir():
+            shutil.copytree(probes, out / "probes")
+    grade(out, grader_of(args, case), args.pass_env, args.allow, logins, new_criteria=not args.criteria)
 
 
 def cmd_grade(args):
     out = Path(args.out).resolve()
     logins = OpencodeLogins(args.opencode_login)
     try:
-        grade(out, grader_of(args, json.loads((out / "case.json").read_text())), args.pass_env, args.allow, logins)
+        grade(out, grader_of(args, json.loads((out / "case.json").read_text())), args.pass_env, args.allow, logins,
+              new_criteria=args.new_criteria)
     finally:
         logins.scrub(out / "grading")
     report(out)
     print(out)
+
+
+def cmd_probe(args):
+    result = run_probe(Path(args.tree).resolve(), Path(args.script).read_text())
+    print(f"{result['result']} (exit {result['exit']}) after {result['seconds']}s")
+    print("\n".join(result["output"]))
+    sys.exit(PROBE_EXITS[result["result"]])
 
 
 def cmd_report(args):
@@ -1357,7 +1600,12 @@ def main():
     r.set_defaults(func=cmd_run)
     g = sub.add_parser("grade", parents=[shared], help="grade a finished run again")
     g.add_argument("out")
+    g.add_argument("--new-criteria", action="store_true", help="write new criteria and probes before grading")
     g.set_defaults(func=cmd_grade)
+    pr = sub.add_parser("probe", help="run a probe script on a copy of a repo tree, confined in an empty HOME")
+    pr.add_argument("tree")
+    pr.add_argument("script")
+    pr.set_defaults(func=cmd_probe)
     rep = sub.add_parser("report", help="print one table across finished runs")
     rep.add_argument("out", nargs="+")
     rep.set_defaults(func=cmd_report)

@@ -18,7 +18,9 @@ setup() {
   git -C "$SRC" config user.email t@example.com
   git -C "$SRC" config user.name t
   echo readme > "$SRC/README"
-  git -C "$SRC" add README && git -C "$SRC" commit -qm base
+  mkdir "$SRC/tests"
+  printf '@test "demo keeps working" {\n  true\n}\n' > "$SRC/tests/demo.bats"
+  git -C "$SRC" add README tests && git -C "$SRC" commit -qm base
   BASE="$(git -C "$SRC" rev-parse HEAD)"
   echo shipped > "$SRC/shipped.txt"
   git -C "$SRC" add shipped.txt && git -C "$SRC" commit -qm "shipped change"
@@ -122,27 +124,170 @@ out_dir() {
   jq -e '.permissions[] | select(.action == "webfetch" and .effect == "deny")' "$b/config.json"
 }
 
-@test "replay: criteria come from the ticket alone, before grading" {
+@test "replay: the criteria writer gets the ticket and the repo at base and shipped, before grading" {
   replay run "$CASE"
   [ "$status" -eq 0 ]
-  [ "$(cat "$(stub_dir criteria)/workspace")" = ticket.md ]
+  w="$(stub_dir criteria)/workspace"
+  grep -qx ./ticket.md "$w"
+  grep -qx ./base/README "$w"
+  grep -qx ./shipped/shipped.txt "$w"
+  ! grep -qx ./base/shipped.txt "$w"
   out="$(out_dir)"
-  [ -s "$out/criteria.json" ]
+  jq -e 'map(.weight) == ["required", "nice", "nice"]' "$out/criteria.json"
+  [ -s "$out/probes/C1.sh" ]
   [ "$(stat -c %Y "$out/criteria.json")" -le "$(stat -c %Y "$out/grading/grades.json")" ]
 }
 
-@test "replay: the grader sees anonymous runs and never the model or harness" {
+@test "replay: the criteria writer can run its probes on base and shipped from inside its sandbox" {
+  replay run "$CASE" --run claude:haiku --allow "$(python_prefix)"
+  [ "$status" -eq 0 ]
+  grep -q '^fail' "$(stub_dir criteria)/probe-base"
+  grep -q '^pass' "$(stub_dir criteria)/probe-shipped"
+}
+
+@test "replay: each build gets its own grader, which never sees the model, harness or other builds" {
   replay run "$CASE"
   [ "$status" -eq 0 ]
-  g="$(stub_dir grader)"
-  grep -q '^./ticket.md$' "$g/workspace"
-  grep -q '^./criteria.json$' "$g/workspace"
-  grep -q '^./shipped.patch$' "$g/workspace"
-  [ "$(grep -c '/diff.patch$' "$g/workspace")" = 2 ]
-  [ "$(grep -c '/check.txt$' "$g/workspace")" = 2 ]
-  ! grep -qiE 'haiku|big-pickle|opencode|claude' "$g/seen"
-  ! grep -qiE 'haiku|pickle|opencode|claude' "$g/workspace"
-  ! grep -q transcript "$g/workspace"
+  [ "$(grep -lx grader "$EVALS_STUB_LOG"/*/role | wc -l)" = 2 ]
+  for role in $(grep -lx grader "$EVALS_STUB_LOG"/*/role); do
+    g="$(dirname "$role")"
+    for f in ticket.md criteria.json shipped.patch base-check.txt facts.json build/diff.patch build/check.txt; do
+      grep -qx "./$f" "$g/workspace"
+    done
+    [ "$(wc -l < "$g/workspace")" = 7 ]
+    grep -qx README "$g/repo"
+    ! grep -qiE 'haiku|big-pickle|opencode|claude' "$g/seen"
+  done
+}
+
+@test "replay: a probe decides its criterion by running on the build, and the grader judges only the rest" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.runs["claude-haiku"].criteria | map({(.id): [.verdict, .source]}) | add
+    == {C1: ["met", "run"], C2: ["met", "run"], C3: ["partial", "read"], T: ["met", "run"]}' "$out/grading/grades.json"
+  jq -e '.probes.C1.base.result == "fail" and .probes.C1.shipped.result == "pass" and .probes.C1.valid' "$out/grading/grades.json"
+  grep -q "C1 met by run" "$out/report.md"
+}
+
+@test "replay: a build that breaks a required behavior misses it, whatever its diff looks like" {
+  export EVALS_STUB_PROBE_C1='test -f shipped.txt'
+  replay run "$CASE" --run claude:haiku --pass-env EVALS_STUB_PROBE_C1
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.runs["claude-haiku"] | (.criteria[] | select(.id == "C1") | .verdict == "missed") and .missed_required == ["C1"]' "$out/grading/grades.json"
+  grep -q "C1 missed by run" "$out/report.md"
+}
+
+@test "replay: a probe that fails on the shipped change is dropped and its criterion is judged by reading" {
+  export EVALS_STUB_PROBE_C2='test -f nowhere'
+  replay run "$CASE" --run claude:haiku --pass-env EVALS_STUB_PROBE_C2
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.probes.C2.valid == false' "$out/grading/grades.json"
+  jq -e '.runs["claude-haiku"].error | test("C2")' "$out/grading/grades.json"
+  grep -q "C2's probe failed on the shipped change" "$out/report.md"
+}
+
+@test "replay: what the grader or a probe cannot confirm is unverified, not marked down" {
+  export EVALS_STUB_C3=unverified EVALS_STUB_PROBE_C2='[ -f feature.txt ] && exit 77; test -f README'
+  replay run "$CASE" --run claude:haiku --pass-env EVALS_STUB_C3 --pass-env EVALS_STUB_PROBE_C2
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.runs["claude-haiku"] | (.criteria | map(select(.verdict == "unverified")) | map(.id)) == ["C2", "C3"]' "$out/grading/grades.json"
+  jq -e '.runs["claude-haiku"].score == 95' "$out/grading/grades.json"
+  grep -q "Unverified: C2, C3" "$out/report.md"
+}
+
+@test "replay: a build that deletes an existing test is flagged and loses full marks for passing tests" {
+  export EVALS_STUB_DROP_TEST=1
+  replay run "$CASE" --run claude:haiku --pass-env EVALS_STUB_DROP_TEST
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.runs["claude-haiku"].tests_removed == ["tests/demo.bats: demo keeps working"]' "$out/grading/grades.json"
+  jq -e '.runs["claude-haiku"].criteria[] | select(.id == "T") | .verdict == "partial"' "$out/grading/grades.json"
+  grep -q "Removed tests: tests/demo.bats: demo keeps working" "$out/report.md"
+}
+
+@test "replay: the report compares each build with the shipped change on quality, with evidence" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  report="$(cat "$(out_dir)/report.md")"
+  [[ "$report" == *"edge cases: better (build/diff.patch handles a missing file)"* ]]
+  [[ "$report" == *"scope: worse (build/diff.patch touches an unrelated file)"* ]]
+}
+
+@test "replay: a missed required criterion keeps a build out of the top grades, and weights favor requirements" {
+  run python3 - "$REPO/evals/replay" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+r = importlib.util.module_from_spec(importlib.util.spec_from_loader("replay", loader))
+loader.exec_module(r)
+crit = [{"id": f"C{i}", "weight": "required"} for i in range(10)] + [{"id": "N", "weight": "nice"}]
+same = [{"id": q, "rating": "same"} for q in r.QUALITY]
+def grade(missed):
+    verdicts = [{"id": c["id"], "verdict": "missed" if c["id"] == missed else "met"} for c in crit]
+    return r.score(verdicts, crit, same)["score"]
+print(grade(None), grade("N"), grade("C0"))
+PY
+  [ "$status" -eq 0 ]
+  read -r top nice req <<< "$output"
+  [ "$top" = 100 ] && [ "$nice" -ge 95 ] && [ "$req" -le 79 ]
+}
+
+@test "replay: a check that times out fails the tests criterion, not skips it" {
+  printf '$ just test\n\nexit -15 (timed out) after 1800s\n' > "$BATS_TEST_TMPDIR/check.txt"
+  printf '$ just test\n\nexit 0 after 60s\n' > "$BATS_TEST_TMPDIR/base-check.txt"
+  run python3 - "$REPO/evals/replay" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.machinery, importlib.util, sys
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("replay", sys.argv[1])
+r = importlib.util.module_from_spec(importlib.util.spec_from_loader("replay", loader))
+loader.exec_module(r)
+d = Path(sys.argv[2])
+print(r.tests_verdict(r.check_exit(d / "check.txt"), r.check_exit(d / "base-check.txt"), [], [])[0])
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = missed ]
+}
+
+@test "replay: a case adds its own probed criteria" {
+  jq '.criteria = [{id: "K1", criterion: "README still reads readme", weight: "required", probe: "k1.sh"}]' \
+    "$CASE/case.json" > "$CASE/c" && mv "$CASE/c" "$CASE/case.json"
+  echo 'grep -qx readme README' > "$CASE/k1.sh"
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  jq -e '.runs["claude-haiku"].criteria[] | select(.id == "K1") | .verdict == "met" and .source == "run"' "$out/grading/grades.json"
+}
+
+@test "replay: grade --new-criteria writes new criteria and probes for a finished replay" {
+  replay run "$CASE" --run claude:haiku
+  [ "$status" -eq 0 ]
+  out="$(out_dir)"
+  echo '[{"id": "C1", "criterion": "old"}]' > "$out/criteria.json"
+  rm -r "$out/probes" "${EVALS_STUB_LOG:?}"/claude-*
+  run "$REPO/evals/replay" grade "$out" --new-criteria --pass-env EVALS_STUB_LOG --allow "$EVALS_STUB_LOG"
+  [ "$status" -eq 0 ]
+  [ -n "$(stub_dir criteria)" ]
+  jq -e 'length == 3' "$out/criteria.json"
+  [ -s "$out/probes/C1.sh" ]
+}
+
+@test "replay: a probe runs confined, on a copy of the tree, in an empty HOME" {
+  [ "$("$REPO/evals/confine" --abi)" -ge 4 ] || skip "this kernel has no Landlock 4"
+  tree="$BATS_TEST_TMPDIR/tree"
+  mkdir "$tree" && echo hi > "$tree/f"
+  echo secret > "$HOME/secret"
+  printf 'test -z "$(ls -A "$HOME" | grep -vx tmp)"\necho changed > f\n! cat %q\n' "$HOME/secret" > "$BATS_TEST_TMPDIR/p.sh"
+  run "$REPO/evals/replay" probe "$tree" "$BATS_TEST_TMPDIR/p.sh"
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == pass* ]]
+  [ "$(cat "$tree/f")" = hi ]
+  printf 'exit 77\n' > "$BATS_TEST_TMPDIR/skip.sh"
+  run "$REPO/evals/replay" probe "$tree" "$BATS_TEST_TMPDIR/skip.sh"
+  [ "$status" -eq 77 ]
+  [[ "${lines[0]}" == skip* ]]
 }
 
 @test "replay: the report lists grade, time, tokens and cost per harness and model, with links" {
@@ -152,10 +297,10 @@ out_dir() {
   report="$(cat "$out/report.md")"
   [[ "$report" == *"| claude | haiku |"* ]]
   [[ "$report" == *"| opencode | opencode/big-pickle |"* ]]
-  [[ "$report" == *"75%"* ]]
+  [[ "$report" == *"91%"* ]]
   [[ "$report" == *"\$0.25"* ]]
   [[ "$report" == *"\$0.50"* ]]
-  [[ "$report" == *"feature.txt added (runs/claude-haiku/diff.patch)"* ]]
+  [[ "$report" == *"C3 partial by reading: explained in README (build/diff.patch)"* ]]
   ! [[ "$report" =~ run-[0-9a-f]{6} ]]
   for f in diff.patch transcript.jsonl check.txt; do
     [[ "$report" == *"runs/claude-haiku/$f"* ]]
@@ -188,6 +333,7 @@ out_dir() {
   second="$(out_dir)"
   [ -z "$(stub_dir criteria)" ]
   cmp "$first/criteria.json" "$second/criteria.json"
+  cmp "$first/probes/C1.sh" "$second/probes/C1.sh"
   run "$REPO/evals/replay" report "$first" "$second"
   [ "$status" -eq 0 ]
   [[ "$output" == *"| demo | claude | haiku |"* ]]
@@ -295,8 +441,10 @@ out_dir() {
   out="$(out_dir)"
   jq -e '.grader == "opencode:opencode/big-pickle" and .grader_cost_usd == 0.5' "$out/grading/grades.json"
   grep -q "Graded by opencode:opencode/big-pickle" "$out/report.md"
-  config="$(dirname "$(grep -l "Grade each run" "$EVALS_STUB_LOG"/opencode-*/prompt)")/config.json"
+  config="$(dirname "$(grep -l "Grade one build" "$EVALS_STUB_LOG"/opencode-*/prompt)")/config.json"
   jq -e '.permissions[] | select(.action == "shell" and .effect == "deny")' "$config"
+  config="$(dirname "$(grep -l "Write the grading criteria" "$EVALS_STUB_LOG"/opencode-*/prompt)")/config.json"
+  ! jq -e '.permissions[] | select(.action == "shell")' "$config"
 }
 
 @test "replay: --grader overrides the case's grader, and Claude Code Opus is the default" {
@@ -323,7 +471,7 @@ out_dir() {
   jq '.confined = false' "$out/runs/claude-haiku/run.json" > "$out/r" && mv "$out/r" "$out/runs/claude-haiku/run.json"
   run "$REPO/evals/replay" report "$out"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"| demo | claude | haiku | 75% (unconfined) |"* ]]
+  [[ "$output" == *"| demo | claude | haiku | 91% (unconfined) |"* ]]
   [[ "$output" == *"This build ran unconfined: nothing stopped it from reading the rest of this machine."* ]]
 }
 
@@ -528,7 +676,7 @@ lent_logins() {
   [ "$status" -eq 0 ]
   out="$(out_dir)"
   [ "$(lent_logins "Write the grading criteria")" = "openai stub-access-token-2" ]
-  [ "$(lent_logins "Grade each run")" = "openai stub-access-token-3" ]
+  [ "$(lent_logins "Grade one build")" = "openai stub-access-token-3" ]
   ! grep -rq stub- "$out"
   grep -q 'my token is \[redacted\]' "$out/runs/opencode-openai_gpt-test/transcript.jsonl"
   [ "$(host_token)" = stub-refresh-token-4 ]
@@ -693,7 +841,7 @@ stop_lent_replay() {
   out="$(out_dir)"
   jq -e '.model_calls == 2 and .peak_context == 2025' "$out/runs/claude-haiku/run.json"
   jq -e '.grader_model_calls == 2 and .grader_peak_context == 2025' "$out/grading/grades.json"
-  grep -q "| demo | claude | haiku | 75% .* | 2 | 2,025 | \$0.25 |" "$out/report.md"
+  grep -q "| demo | claude | haiku | 91% .* | 2 | 2,025 | \$0.25 |" "$out/report.md"
   grep -q "The grader made 2 model calls, with a peak context of 2,025 tokens." "$out/report.md"
   grep -q "| calls | peak context |" "$out/report.md"
 }
