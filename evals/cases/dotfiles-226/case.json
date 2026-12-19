@@ -8,6 +8,7 @@
     "commit": "fc4e3113c59203016639b9043990b320f71b8935"
   },
   "check": "just test-unit",
+  "ports": [15680, 15681],
   "runs": [
     "claude:opus",
     "claude:sonnet",

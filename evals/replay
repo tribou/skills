@@ -105,6 +105,9 @@ def load_case(case_dir):
         die(f"case.json is missing: {', '.join(missing)}")
     case["name"] = Path(case_dir).resolve().name
     case["ticket_text"] = (Path(case_dir) / case["ticket"]).read_text()
+    ports = case.get("ports", [])
+    if not (isinstance(ports, list) and all(isinstance(n, int) and 0 < n < 65536 for n in ports)):
+        die("ports in case.json must be a list of TCP port numbers")
     for c in case.get("criteria", []):
         if not (c.get("id") and c.get("criterion") and c.get("weight") in WEIGHTS):
             die(f"each criterion in case.json needs an id, a criterion and a weight of {' or '.join(WEIGHTS)}")
@@ -912,6 +915,7 @@ def build(run, case, base_copy, run_dir, timeout, cap, pass_env, allow, sweep, l
         prompt = BUILD_PROMPT.format(ticket=case["ticket_text"].strip())
         (run_dir / "prompt.txt").write_text(prompt + "\n")
         cmd, extra, ports = harness_cmd(run, "build", prompt, sandbox, pass_env)
+        ports = [*ports, *case.get("ports", [])]
         if sweep:
             gate = DockerGate(sweep.path, sweep)
             extra.update(DOCKER_HOST=gate.host, COMPOSE_PROJECT_NAME=f"replay-{gate.label}")
@@ -1061,7 +1065,7 @@ def case_trees(case):
         yield src, base_copy
 
 
-def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
+def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep, allow):
     if not case.get("check"):
         out_file.write_text("no check command in case.json\n")
         return
@@ -1078,7 +1082,9 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
             try:
                 env = clean_env(home, (), **({"DOCKER_HOST": gate.host, "COMPOSE_PROJECT_NAME": f"replay-{gate.label}"}
                                              if gate else {}))
-                code, stop, seconds = timed(["bash", "-c", case["check"]], tree, env, out, subprocess.STDOUT, timeout)
+                ports = [*case.get("ports", []), *([gate.port] if gate else [])]
+                cmd = confined(["bash", "-c", case["check"]], Path(tmp), allow, ports)
+                code, stop, seconds = timed(cmd, tree, env, out, subprocess.STDOUT, timeout)
                 out.write(f"\nexit {code}{' (timed out)' if stop else ''} after {seconds}s\n")
             finally:
                 if gate:
@@ -1086,7 +1092,7 @@ def check_patched_copy(case, base_copy, patch, out_file, timeout, sweep):
                     gate.close()
 
 
-def run_probe(tree, script):
+def run_probe(tree, script, ports=()):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         copy, home = tmp / "tree", tmp / "home"
@@ -1094,7 +1100,7 @@ def run_probe(tree, script):
         (home / "tmp").mkdir(parents=True)
         (tmp / "probe.sh").write_text(script)
         with tempfile.TemporaryFile(dir=tmp) as out:
-            code, stop, seconds = timed(confined(["bash", str(tmp / "probe.sh")], tmp, ()), copy, clean_env(home, ()),
+            code, stop, seconds = timed(confined(["bash", str(tmp / "probe.sh")], tmp, (), ports), copy, clean_env(home, ()),
                                         out, subprocess.STDOUT, PROBE_TIMEOUT)
             out.seek(0)
             tail = out.read().decode(errors="replace").splitlines()[-20:]
@@ -1262,7 +1268,7 @@ def grade_run(out, run, case, criteria, probes, trees, grader, pass_env, allow, 
         ran = {}
         for c in criteria:
             if probes.get(c["id"], {}).get("valid"):
-                ran[c["id"]] = run_probe(tree, c["probe"]) if applied else {
+                ran[c["id"]] = run_probe(tree, c["probe"], case.get("ports", [])) if applied else {
                     "result": "fail", "exit": None, "seconds": 0, "output": ["the diff did not apply to base"]}
         removed = removed_tests(base_tests, tests_in(tree), shipped_tests) if applied else []
         folder = tmp / "folder"
@@ -1322,7 +1328,8 @@ def grade(out, grader, pass_env, allow, logins, new_criteria=False):
             probes = {}
             for c in criteria:
                 if c["probe"]:
-                    on = {"base": run_probe(base_copy, c["probe"]), "shipped": run_probe(shipped, c["probe"])}
+                    on = {"base": run_probe(base_copy, c["probe"], case.get("ports", [])),
+                          "shipped": run_probe(shipped, c["probe"], case.get("ports", []))}
                     probes[c["id"]] = {**on, "valid": on["shipped"]["result"] == "pass"}
             trees = (base_copy, tests_in(base_copy), tests_in(shipped))
         name = f"{grader['harness']}:{grader['model']}"
@@ -1515,7 +1522,7 @@ def replay(args, case, runs, cap, out, logins):
     sweep = DockerSweep(docker) if (docker := docker_socket()) else None
     try:
         with case_trees(case) as (src, base_copy):
-            check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout, sweep)
+            check_patched_copy(case, base_copy, b"", out / "base-check.txt", args.check_timeout, sweep, args.allow)
             for run in runs:
                 (out / "runs" / run["slug"]).mkdir()
             with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
@@ -1538,7 +1545,7 @@ def replay(args, case, runs, cap, out, logins):
                 if not patch.exists():
                     patch.write_bytes(b"")
                 check_patched_copy(case, base_copy, patch.read_bytes(), run_dir / "check.txt",
-                                   args.check_timeout, sweep)
+                                   args.check_timeout, sweep, args.allow)
             (out / "shipped.patch").write_bytes(git_bytes("diff", "--binary", case["base"], case["shipped"]["commit"],
                                                           cwd=src))
     finally:
