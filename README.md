@@ -32,6 +32,10 @@ Every skill except `tstack` loads only when you type it. The ones you start:
 - `/brainstorm-to-spec` turns an idea into a spec, saved after every answer.
 - `/ticket` writes a ticket, bug, investigation or project brief that product and engineering can both read: problem, outcome, checkable acceptance and bounds, with the how left to the team.
 - `/adr` records why a decision that is costly to reverse was made, using only the reasons and alternatives the source gives, and says so when a choice doesn't need one.
+- `/research` checks the source for the pinned version of a library before code is written against it, and cites it.
+- `/dependency-upgrade` moves to a new library or framework version, with the same checks before and after and one commit per major version.
+- `/safe-refactor` changes structure and keeps behavior, with the same proof before and after.
+- `/data-migration` changes a schema, stored data or a public contract while old and new versions run side by side.
 - `/spec-to-build <spec>` builds specs in a fresh session, with no plan, and opens PRs after local review.
 - `/pr-steward` (or `/babysit`) follows a PR through conflicts, threads and CI to its ready check.
 - `/autopilot-full <spec>` builds and merges. It is the only skill that merges.
