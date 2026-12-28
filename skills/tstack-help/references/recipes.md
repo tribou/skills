@@ -28,7 +28,7 @@ Swap in the real paths, skills, and done checks. Informal wording works.
 - `tstack: we need <feature>. /architect it first, and answer open questions with prototypes. let me review before proceeding.`
 - `tstack: write a tutorial for how i would use <new package> first. then /teach me why it beats the current one.`
 - `ask /arena for a second opinion on this thread and our approach.`
-- `/grilling <the plan or idea>` questions you until every decision is settled.
+- `/grilling <the plan or idea>` asks you the decisions where a wrong guess would be costly, and lists the calls it made for the rest. Add `grill me on everything` to be asked all of them.
 - `/brainstorm-to-spec <idea>` writes the spec as a GitHub issue, saved after every answer.
 
 ## Build from a spec, review and ship
