@@ -202,12 +202,10 @@ subagent() {
     > "$SESSION_OUTLINE_CLAUDE_PROJECTS_DIR/$slug/sess.jsonl"
   touch -t 202401010000 "$SESSION_OUTLINE_CLAUDE_PROJECTS_DIR/$slug/sess.jsonl"
   sqlite3 "$SESSION_OUTLINE_OPENCODE_DB" "
-    CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL, time_created INTEGER);
-    CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, directory TEXT,
-                          title TEXT, agent TEXT, model TEXT, time_created INTEGER, time_updated INTEGER);
-    INSERT INTO project VALUES ('p', '$work', 1);
-    INSERT INTO session (id,project_id,parent_id,title,time_created,time_updated)
-      VALUES ('ses_new','p',NULL,'Newer work', 2000000000000, 2000000000000);"
+    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, metadata TEXT,
+                             time_created INTEGER, time_updated INTEGER);
+    INSERT INTO session_v2 (id,directory,title,time_created,time_updated)
+      VALUES ('ses_new','$work','Newer work', 2000000000000, 2000000000000);"
 
   cd "$work"
   run "$REPO_ROOT/skills/session-outline/lib/detect.sh"
@@ -226,12 +224,10 @@ subagent() {
     > "$SESSION_OUTLINE_CLAUDE_PROJECTS_DIR/$slug/sess.jsonl"
   touch -t 203401010000 "$SESSION_OUTLINE_CLAUDE_PROJECTS_DIR/$slug/sess.jsonl"
   sqlite3 "$SESSION_OUTLINE_OPENCODE_DB" "
-    CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL, time_created INTEGER);
-    CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, directory TEXT,
-                          title TEXT, agent TEXT, model TEXT, time_created INTEGER, time_updated INTEGER);
-    INSERT INTO project VALUES ('p', '$work', 1);
-    INSERT INTO session (id,project_id,parent_id,title,time_created,time_updated)
-      VALUES ('ses_old','p',NULL,'Older work', 1704067200000, 1704067200000);"
+    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, metadata TEXT,
+                             time_created INTEGER, time_updated INTEGER);
+    INSERT INTO session_v2 (id,directory,title,time_created,time_updated)
+      VALUES ('ses_old','$work','Older work', 1704067200000, 1704067200000);"
 
   cd "$work"
   run "$REPO_ROOT/skills/session-outline/lib/detect.sh"
