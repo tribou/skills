@@ -11,12 +11,12 @@ Adapted from pstack's worktree cleanup playbook and its `worktree-audit.sh` (MIT
 ## Steps
 
 1. **Snapshot.** Record free space with `df -h /` (or the repo's disk).
-2. **Audit.** Run `scripts/worktree-audit.sh [-b <pr-base-ref>] [repo-path]` from this folder. It reads paths from `git worktree list`, never typed by hand, and prints one row per worktree: size, age, merged into the base, uncommitted work, remote state, PR state, whether a process runs in it, the last Claude Code or opencode session that worked in it, and a suggested bucket. Pass `-b origin/<branch>` when PRs target a branch other than the remote's default.
+2. **Audit.** Run `scripts/worktree-audit.sh [-b <pr-base-ref>] [repo-path]` from this folder. It reads paths from `git worktree list`, never typed by hand, and prints one row per worktree: size, age, merged into the base, uncommitted work, remote state, PR state, whether a process runs in it, the last Claude Code or opencode v2 session that worked in it, and a suggested bucket. Pass `-b origin/<branch>` when PRs target a branch other than the remote's default.
 3. **Treat the bucket as advice.** Check every candidate:
    - `hold-wip`: tracked, uncommitted edits (`wip:N`). Show the diff and wait for the user. In an unattended run, keep it and list it.
    - `hold-in-use`: a process has its working directory inside. Keep it.
    - `hold-open-pr`: the branch has an open PR. Keep it.
-   - `verify-recent-chat`: a session touched it in the last 4 days. Read that session's last messages (the **recall** skill can find it) and keep the worktree if the work is ongoing.
+   - `verify-recent-chat`: a session touched it in the last 4 days. Read that session's last messages (the **recall** skill can find it) and keep the worktree if the work is ongoing. When `LAST_CHAT` is `unknown`, the audit could not read opencode's sessions and printed the error. Fix that and run it again, or keep the worktree.
    - `safe`: clean or only untracked scratch, merged or with a closed PR, and not in use. Name any untracked files before removing it.
    - `review`: not merged, no PR. Keep it and list it.
 4. **Prune** the confirmed set, one path at a time: `git worktree remove <path>`, adding `--force` only when the only leftovers are untracked scratch you named. If the folder survives on ignored build output, delete that folder, then run `git worktree prune`. Branch refs survive, so no commits are lost.
