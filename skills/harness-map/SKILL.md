@@ -28,7 +28,7 @@ Every skill except tstack has `disable-model-invocation: true`, so the model nev
 | An isolated worktree for a subagent | `isolation: "worktree"` on the `Agent` call. Name the branch or commit it starts from. |
 | Continue a subagent | Start a fresh one and put the earlier brief, report and branch in its brief. |
 | Pick a model for a subagent | `model` (`opus`, `sonnet`, `haiku`, `fable`) and `effort` from tstack-models. |
-| Run a shell command in a folder | `Bash` has no folder option. A subagent's shell returns to its start folder after each call. If that isn't the worktree root, begin the command with `cd <absolute worktree path> &&`. Run a command that only works in a subfolder in a subshell, `(cd <folder> && <command>)`, so nothing has to climb back out. |
+| Run a shell command in a folder | `Bash` has no folder option. For git, use `git -C <folder>`: a `cd` before git prompts for approval. For any other command, start with one `cd <absolute folder> &&` and put what comes next in a separate call with absolute paths. A subagent's shell returns to its start folder after each call. Don't wrap the command in parentheses, which also prompts. |
 | Ask a multiple-choice question | `AskUserQuestion`. In `-p` mode it is absent: the run is unattended, so follow the unattended rule in repo-conventions instead of asking. |
 | Keep a todo list | `TodoWrite` when offered, else keep the list in your reply. |
 | Repeat a pass on a timer | `/loop <interval> <prompt>`. |
