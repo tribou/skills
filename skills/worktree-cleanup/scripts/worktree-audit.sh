@@ -71,7 +71,7 @@ fi
 # worktree path in its transcript; one started in the worktree has its own dir.
 cc_dir() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g')"; }
 transcripts=$(cc_dir "$main_wt")
-# opencode v2 keeps sessions in a SQLite database with each session's directory.
+# opencode keeps sessions in a SQLite database with each session's directory.
 oc_db="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/opencode.db"
 now=$(date +%s)
 
@@ -149,12 +149,11 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 	[ "$last_ts" -gt 0 ] && last=$(fmt_day "$last_ts" 2>/dev/null)
 	use=$(in_use "$wt")
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
-	# A failed query can hide a recent chat, so it must not lead to "safe".
-	[ "$oc_failed$recent" = yesno ] && { last=unknown; recent=yes; }
+	[ "$oc_failed$recent" = yesno ] && { last=unknown; recent=unknown; }
 
 	case "$dirty$use" in wip:*) bucket=hold-wip ;; *yes) bucket=hold-in-use ;; *)
 		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
-			if [ "$recent" = yes ]; then bucket=verify-recent-chat
+			if [ "$recent" != no ]; then bucket=verify-recent-chat
 			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
 			else bucket=review; fi ;;
 		esac ;;
