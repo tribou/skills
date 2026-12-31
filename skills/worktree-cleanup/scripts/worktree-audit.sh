@@ -129,7 +129,7 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 
 	# Most recent session that worked in this worktree. Match the path followed
 	# by "/" or a quote so glint-482 does not match glint-482-r37.
-	last="-"; last_ts=0
+	last="-"; last_ts=0; oc_failed=no
 	cands=""
 	if [ -d "$transcripts" ] && command -v grep >/dev/null; then
 		t=$(grep -rlF -e "${wt}/" -e "${wt}\"" "$transcripts" --include='*.jsonl' 2>/dev/null | newest_mtime)
@@ -140,19 +140,20 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 		t=$(find "$own" -name '*.jsonl' 2>/dev/null | newest_mtime)
 		cands="$cands ${t:-0}"
 	fi
-	if [ -f "$oc_db" ] && command -v sqlite3 >/dev/null 2>&1; then
+	if [ -f "$oc_db" ]; then
 		esc=$(printf '%s' "$wt" | sed "s/'/''/g")
-		t=$(sqlite3 -readonly "$oc_db" "select max(time_updated)/1000 from session where directory = '$esc' or directory like '$esc/%'" 2>/dev/null)
+		t=$(sqlite3 -readonly "$oc_db" "select max(time_updated)/1000 from session_v2 where directory = '$esc' or directory like '$esc/%'") || oc_failed=yes
 		cands="$cands ${t:-0}"
 	fi
 	for t in $cands; do [ "$t" -gt "$last_ts" ] 2>/dev/null && last_ts=$t; done
 	[ "$last_ts" -gt 0 ] && last=$(fmt_day "$last_ts" 2>/dev/null)
 	use=$(in_use "$wt")
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
+	[ "$oc_failed$recent" = yesno ] && { last=unknown; recent=unknown; }
 
 	case "$dirty$use" in wip:*) bucket=hold-wip ;; *yes) bucket=hold-in-use ;; *)
 		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
-			if [ "$recent" = yes ]; then bucket=verify-recent-chat
+			if [ "$recent" != no ]; then bucket=verify-recent-chat
 			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
 			else bucket=review; fi ;;
 		esac ;;

@@ -258,7 +258,7 @@ function probeOpencode(stage: Stage, sessionId: string): UsageRecord {
   let parent: OpencodeRow | null = null;
   let rows: OpencodeRow[] = [];
   try {
-    rows = db.prepare(`SELECT ${OPENCODE_COLUMNS} FROM session`).all() as OpencodeRow[];
+    rows = db.prepare(`SELECT ${OPENCODE_COLUMNS} FROM session_v2`).all() as OpencodeRow[];
     parent = rows.find((row) => row.id === sessionId) ?? null;
   } catch (error) {
     return unavailableRecord(stage, "opencode", sessionId, `opencode.db unreadable: ${errorMessage(error)}`);
