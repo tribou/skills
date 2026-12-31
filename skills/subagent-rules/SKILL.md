@@ -14,4 +14,5 @@ Adapted from the Subagents section of pstack's router skill (MIT; `LICENSE` in t
 - **Pass file paths, not pasted context.** Name the files, the branch and the commands. Paste only what the subagent can't read.
 - **Pick the model from tstack-models** for the role. Say so when the harness can't reach it and the parent model runs instead.
 - **You own every subagent's work.** Review its diff yourself and write your own summary. Judge it by what it did (commits, pushes, files), not by its status text.
+- **Read the transcript before you diagnose.** When a subagent hits a permission or tool error, find the exact call that failed in its transcript (harness-map's "Chat history" row says where). The subagent's own explanation is a guess until the transcript confirms it.
 - **Isolate writers.** Two subagents that write code never share a checkout. Give each its own worktree.
