@@ -28,6 +28,7 @@ Every skill except tstack has `disable-model-invocation: true`, so the model nev
 | An isolated worktree for a subagent | `isolation: "worktree"` on the `Agent` call. Name the branch or commit it starts from. |
 | Continue a subagent | Start a fresh one and put the earlier brief, report and branch in its brief. |
 | Pick a model for a subagent | `model` (`opus`, `sonnet`, `haiku`, `fable`) and `effort` from tstack-models. |
+| Run a shell command in a folder | `Bash` has no folder option. For git, use `git -C <folder>`: a `cd` before git prompts for approval. For any other command, start with one `cd <absolute folder> &&` and put what comes next in a separate call with absolute paths. A subagent's shell returns to its start folder after each call. Don't wrap the command in parentheses, which also prompts. |
 | Ask a multiple-choice question | `AskUserQuestion`. In `-p` mode it is absent: the run is unattended, so follow the unattended rule in repo-conventions instead of asking. |
 | Keep a todo list | `TodoWrite` when offered, else keep the list in your reply. |
 | Repeat a pass on a timer | `/loop <interval> <prompt>`. |
@@ -45,6 +46,7 @@ Subagents can't start subagents in Claude Code. A subagent that would delegate d
 | An isolated worktree for a subagent | No option. Create one first with `git worktree add <path> -b <branch> <base>` and give the subagent the path. |
 | Continue a subagent | `task` with the earlier `task_id` when the tool offers it, else a fresh one with the earlier brief, report and branch. |
 | Pick a model for a subagent | The `task` tool takes no model. The subagent runs on its agent's configured model, which is the parent model unless the user configured one. Say so when tstack-models lists another. |
+| Run a shell command in a folder | Set the shell tool's `workdir`. Don't chain `cd`: opencode resolves each `cd ..` from the folder the command starts in, so `cd a/b && cd ../..` counts as leaving the project and can prompt for a parent folder, up to `/`. |
 | Ask a multiple-choice question | The `question` tool when offered. Otherwise write numbered options in plain text and wait. In `opencode run`, the run is unattended: follow the unattended rule in repo-conventions. |
 | Keep a todo list | `todowrite`. |
 | Repeat a pass on a timer | No built-in timer. Use a herdr pane loop when herdr is available, or run the pass on each event. |
