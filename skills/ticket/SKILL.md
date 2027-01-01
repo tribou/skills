@@ -106,6 +106,26 @@ Write the final text through **unslop**.
 
 Ask the requester only when the answer changes what gets built or for whom. Otherwise write `Unknown:` and keep going.
 
-Return the ticket, then a `Dropped:` line naming each thing the requester asked for that the ticket cut, with the reason, so they can push back. Leave the line out only when nothing was cut. File it only when asked, where the **repo-conventions** profile says specs live.
+Return the ticket, then a `Dropped:` line naming each thing the requester asked for that the ticket cut, with the reason, so they can push back. Leave the line out only when nothing was cut. File it only when asked, where the **repo-conventions** profile says specs live. When that is Jira, follow section 6.
 
 When the source settles a choice that is costly to reverse, such as a public API, a data format or a security boundary, say an ADR is warranted and offer to write one with **adr**. Don't write both without asking.
+
+## 6. Save a Jira description
+
+Follow these steps in order every time you create or update a Jira description, even for a one-word edit. To create an issue, start at step 2 and skip step 3.
+
+1. Fetch the issue.
+2. Write the whole description as markdown in your own draft, including the parts you aren't changing. Write every link as `[text](url)`. Jira stores its own markup and returns that, and sending it back breaks headings, lists and links. Never send back the text Jira returned. Retype each part:
+
+   | Jira returns | Send |
+   | --- | --- |
+   | `h2. Title` | `## Title` |
+   | `# item` | `1. item` |
+   | `* item` | `- item` |
+   | `*bold*` | `**bold**` |
+   | `{{code}}` | `` `code` `` |
+   | `[text\|url]` | `[text](url)` |
+
+3. With the draft finished, fetch the issue again and compare it with the copy you drafted from. A person may have changed it while you wrote. Read the result before you save, so never put this fetch and the save in one command. Add anything they changed to the draft.
+4. Send the whole draft, never only the part that changed.
+5. Fetch the issue once more and check that every heading, list and link was stored as one. Jira's own markup in this copy is expected. If something is stored wrong, fix the draft and repeat from step 3.
