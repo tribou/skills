@@ -48,7 +48,7 @@ Problem and Outcome are one or two sentences each, in every type that has them. 
 
 Acceptance is a numbered list in every type that has it, with Proof as the last item. Merge items that check the same situation, such as the same command, screen or input, into one item when the merged item stays one or two sentences. Keep items about different situations apart. Never nest a list inside an item.
 
-Write each acceptance item as who does what and what they see. Status codes, field names and internal states go only in the proof, when someone checks them. A guard for a neighboring flow names that flow the way its user knows it ("an admin saving a member's details in the portal"), not the screen or code path. When the source names the flow only by its code path and doesn't say who uses it, the whole item is `Unknown: who uses this flow`, and the path goes only in the proof.
+Write each acceptance item as who does what and what they see. Status codes, field names and internal states go only in the proof, when someone checks them. A guard for a neighboring flow names that flow the way its user knows it ("an admin saving a member's details in the portal"), not the screen or code path. When the source gives only a request, file or function name for the flow and doesn't say who uses it, the whole item is `Unknown: who uses this flow`, without that name.
 
 When the source leaves open which of two results is wanted, such as fix it or document it, don't write acceptance for both. That answer changes what gets built, so ask. With no one to ask, write `Unknown: whether <A> or <B>` and give acceptance only for what holds either way.
 
