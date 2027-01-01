@@ -63,3 +63,29 @@ bucket() { bash "$AUDIT" 2>/dev/null | awk -F'\t' -v w="$1" '$10 == w { print $9
   printf '{"cwd":"%s"}\n' "$W/my_app/wt" >"$proj/s.jsonl"
   [ "$(bucket "$W/my_app/wt")" = verify-recent-chat ]
 }
+
+oc_db() {
+  unset XDG_DATA_HOME
+  mkdir -p "$HOME/.local/share/opencode"
+  sqlite3 "$HOME/.local/share/opencode/opencode.db" "$1"
+}
+
+@test "worktree-audit: a recent opencode v2 chat holds a merged worktree; an old one does not" {
+  git worktree add -q -b new "$W/new"
+  git worktree add -q -b old "$W/old"
+  now="$(date +%s)"
+  oc_db "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, time_updated INTEGER);
+    INSERT INTO session_v2 VALUES ('ses_new', '$W/new', $now * 1000),
+      ('ses_old', '$W/old', ($now - 30 * 86400) * 1000);"
+  [ "$(bucket "$W/new")" = verify-recent-chat ]
+  [ "$(bucket "$W/old")" = safe ]
+}
+
+@test "worktree-audit: an opencode database it cannot query never leads to safe" {
+  git worktree add -q -b done "$W/merged"
+  oc_db "CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_updated INTEGER);"
+  run bash "$AUDIT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no such table: session_v2"* ]]
+  [[ "$output" == *$'\tunknown\tverify-recent-chat\t'"$W/merged"* ]]
+}

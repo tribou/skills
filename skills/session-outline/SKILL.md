@@ -1,6 +1,6 @@
 ---
 name: session-outline
-description: Use when the user asks which agents or subagents ran, which skills or slash commands were used, which models did the work, or for an outline, summary, or audit of tool activity in a current or past Claude Code or opencode session.
+description: Use when the user asks which agents or subagents ran, which skills or slash commands were used, which models did the work, or for an outline, summary, or audit of tool activity in a current or past Claude Code or opencode v2 session.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## Overview
 
-Claude Code and opencode both record every session. `session-outline.sh` (in this skill's directory) reads either one and prints each user prompt in order, with the skills and agents that ran for it nested underneath, plus the model each ran on.
+Claude Code and opencode v2 both record every session. `session-outline.sh` (in this skill's directory) reads either one and prints each user prompt in order, with the skills and agents that ran for it nested underneath, plus the model each ran on.
 
 The two runtimes store sessions completely differently, so the script has one backend per runtime behind a shared renderer. It picks the backend for you.
 
@@ -32,8 +32,8 @@ To find past sessions:
   ```bash
   w=$(pwd); w=${w//\'/\'\'}
   sqlite3 -readonly ~/.local/share/opencode/opencode.db \
-    "SELECT s.id, s.title FROM session s JOIN project p ON p.id=s.project_id
-     WHERE p.worktree='$w' AND s.parent_id IS NULL ORDER BY s.time_updated DESC LIMIT 20;"
+    "SELECT id, title FROM session_v2 WHERE directory='$w' AND parent_id IS NULL
+     ORDER BY time_updated DESC LIMIT 20;"
   ```
 
 Output lines:
@@ -42,7 +42,7 @@ Output lines:
 |---|---|
 | `CMD` | Slash command the user typed (Claude Code only) |
 | `PROMPT` | User prompt, truncated |
-| `SKILL` | Skill loaded via the skill tool |
+| `SKILL` | Skill loaded via the skill tool, or attached to the prompt with `@` (opencode only) |
 | `AGENT [type]` | Subagent launched, with its description and the model it ran on in parentheses; deeper-indented lines are that agent's own skills and agents |
 
 The `Models:` header lists the models the main session's own turns ran on, in first-seen order: more than one means the model changed mid-session.
@@ -67,14 +67,16 @@ Where each field comes from:
 | Record | Claude Code | opencode |
 |---|---|---|
 | Session store | `~/.claude/projects/<slug>/<id>.jsonl` | `~/.local/share/opencode/opencode.db` |
-| Locate by directory | path slug in the directory name | `project.worktree` → `session.project_id` |
-| Session model | `.message.model` on assistant records | `message.data.modelID` |
-| `SKILL` | `tool_use` where `name == "Skill"` → `.input.skill` | `part.data.tool == "skill"` → `state.input.name` |
-| `AGENT` | `tool_use` where `name == "Agent"` → `.input.subagent_type` | `part.data.tool == "task"` → `state.input.subagent_type` |
-| Agent's transcript | `subagents/*.meta.json` matched on `toolUseId` | `state.metadata.sessionId` → child `session.id` |
-| Agent's model | its transcript, else meta alias, else requested | `state.metadata.model.modelID` on the task part |
+| Locate by directory | path slug in the directory name | `session_v2.directory` |
+| Session model | `.message.model` on assistant records | `session_message.data.model.id` on `assistant` rows |
+| `SKILL` | `tool_use` where `name == "Skill"` → `.input.skill` | `session_part.data.name == "skill"` → `state.input.id`; `skills[].id` on `user` rows; `skill` rows |
+| `AGENT` | `tool_use` where `name == "Agent"` → `.input.subagent_type` | `session_part.data.name == "subagent"` → `state.input.agent`; else the child's `session_v2.agent` |
+| Agent's transcript | `subagents/*.meta.json` matched on `toolUseId` | `state.metadata.sessionID` or `session_v2.parent_id` → child `session_v2.id` |
+| Agent's model | its transcript, else meta alias, else requested | its own `assistant` rows, else its `session_v2.model` |
 
 opencode is read with `sqlite3 -readonly` so a running opencode instance is never disturbed.
+
+An opencode subagent can start without a `subagent` tool call, for example from a slash command or a Code Mode script. Those are found through `parent_id` and placed by start time.
 
 ## Limits
 
@@ -82,7 +84,7 @@ opencode is read with `sqlite3 -readonly` so a running opencode instance is neve
 - Agents still running have incomplete transcripts, so their nested activity and resolved model may be missing.
 - The `Models:` header covers the whole session, not individual turns.
 - **opencode**: slash commands expand into ordinary user text before being stored, so they show as `PROMPT`, not `CMD`.
-- **opencode**: a skill whose body is injected as a user message (rather than called through the `skill` tool) appears as a `PROMPT` containing that skill's markdown. Only `skill` tool calls become `SKILL` lines.
-- **opencode**: the legacy JSON store under `~/.local/share/opencode/storage/` is not read. opencode migrated to SQLite; that tree is stale leftovers.
-- Sessions from another project directory need an explicit session id or path.
+- **opencode**: only v2 is supported. Its first start copies v1 sessions into the v2 tables with their old tool fields. For those, agents still appear, but `SKILL` lines don't.
+- **opencode**: a follow-up to a subagent gets its own `AGENT` line, and everything that subagent did is nested under the first one.
+- Sessions from another directory, such as another git worktree of the same repo, need an explicit session id or path.
 - Nesting is followed 10 levels deep, so a transcript that links back into its own ancestry cannot recurse forever.

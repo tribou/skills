@@ -31,7 +31,8 @@ If everything that matters is already in the request, write it as the spec, say 
 
 Run the **grilling** skill, with these limits:
 
-- At most 2 questions per round, each with your recommended answer, worded so "yes" accepts it.
+- At most 2 questions per round: the two where a wrong guess costs most. Each has your recommended answer, worded so "yes" accepts it. The cap never turns a question into a call. Every other question that passes grilling's test waits for a later round, and the message names it in one line, `Still to ask: <titles>`.
+- Your calls go into the spec, each in the section it affects and marked as your call.
 - The first message also tells the user they can skip the questions and have you write the spec now. If they do, write it from the request, mark your calls, add `Opted out of questions.`, and hand over with no builder check.
 - Facts are your job. Look them up (the codebase, the user's files, the web) instead of asking.
 - Play back each part as soon as you understand it, in about 200 words, marking guesses as guesses. Only what the user said goes in unmarked.
@@ -47,7 +48,7 @@ Bring in a leaf when it helps:
 As soon as each answer arrives, before anything else, so a hard stop at any moment owes nothing:
 
 1. Fetch the current spec from its destination.
-2. Rewrite it from that copy, never from memory: put the outcome into the matching section.
+2. Rewrite it from that copy, never from memory: put the outcome, and any call you made this round, into the matching section.
 3. Set `Next:` to the next round's open questions, verbatim, or to the next step (a playback, the builder check's questions, a handover step).
 4. Save it back.
 

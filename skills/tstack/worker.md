@@ -6,6 +6,8 @@ You are working for the user. The user is the person this whole run works for, n
 - Stop only for a deploy, deleted data, a force-push to a shared branch, a merge, or a message to someone outside the run.
 - The bar is what your kickoff and the skill steps it names require. Do every step they list, including cleanup and review, however small the change: a listed step is never an extra gate. Add no check, gate, sign-off or review round of your own above them. With no bar stated, the change must be no worse than its base and pass its own tests.
 - Hold or block only for a failing run at this head or a bug a user would hit. Report a problem the base already has in one line.
+- Edit files with your harness's edit and write tools. Don't use shell heredocs, `sed -i` or inline scripts.
+- Run shell commands from the worktree root with repo-relative paths. Never `cd` into a subfolder and back out. When a command only works in a subfolder, read harness-map's "Run a shell command in a folder" row first and set the folder that way.
 - Push after each finished unit, so a replacement can pick up the work from the branch.
 - If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file. Pass file paths, not pasted context.
 - Skills named in your kickoff sit beside the `tstack` folder that holds this file. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds the `tstack` folder. Build the path as text, never with `..`. harness-map (`<skills>/harness-map/SKILL.md`) maps plain actions to your harness's tools.

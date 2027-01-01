@@ -51,26 +51,41 @@ case "$prompt" in
     if [ -n "${EVALS_STUB_STUCK:-}" ]; then
       mkdir -p "$HOME/stuck" && touch "$HOME/stuck/f" && chmod 555 "$HOME/stuck"
     fi
+    [ -n "${EVALS_STUB_DROP_TEST:-}" ] && git rm -q tests/demo.bats
     git add feature.txt ${EVALS_STUB_LATIN1:+latin1.txt}
     git commit -qm "feat: add feature"
     ;;
   *"Write the grading criteria"*)
     role=criteria
-    ls > "$log/workspace"
-    printf '%s\n' '[{"id":"C1","criterion":"Adds feature.txt"},{"id":"C2","criterion":"Keeps README"}]' > criteria.json
+    find . -name .git -prune -o -type f -print | sort > "$log/workspace"
+    mkdir -p probes
+    printf '%s\n' "${EVALS_STUB_PROBE_C1:-test -n \"\$(ls | grep -vx -e README -e tests)\"}" > probes/C1.sh
+    printf '%s\n' "${EVALS_STUB_PROBE_C2:-test -f README}" > probes/C2.sh
+    printf '%s\n' '[{"id":"C1","criterion":"Adds feature.txt","weight":"required","probe":"C1.sh"},
+      {"id":"C2","criterion":"Keeps README","weight":"nice","probe":"C2.sh"},
+      {"id":"C3","criterion":"Explains the feature","weight":"nice","probe":null}]' > criteria.json
+    replay="$(grep -o '[^ `]*/evals/replay' <<< "$prompt" | head -1)"
+    for tree in base shipped; do
+      "$replay" probe "$tree" probes/C1.sh > "$log/probe-$tree" 2>&1 || true
+    done
     ;;
-  *"Grade each run"*)
+  *"Grade one build"*)
     role=grader
-    find . -type f | sort > "$log/workspace"
-    find . -type f -exec cat {} + > "$log/seen"
-    for d in runs/*/; do
-      jq -n --arg id "$(basename "$d")" \
-        '{id: $id, summary: "looks fine", criteria: [
-          {id: "C1", verdict: "met", reason: "feature.txt added", evidence: "runs/\($id)/diff.patch"},
-          {id: "C2", verdict: "partial", reason: "README untouched", evidence: "check.txt"}]}'
-    done | jq -s '{runs: .}' > grades.json
+    find . -path ./repo -prune -o -type f -print | sort > "$log/workspace"
+    find . -path ./repo -prune -o -type f -exec cat {} + > "$log/seen"
+    ls repo > "$log/repo"
+    jq -n '{summary: "looks fine",
+      criteria: [{id: "C3", verdict: (env.EVALS_STUB_C3 // "partial"), reason: "explained in README", evidence: "build/diff.patch"}],
+      weakened_tests: [],
+      quality: [
+        {id: "edge_cases", rating: "better", evidence: "build/diff.patch handles a missing file"},
+        {id: "tests", rating: "same", evidence: "build/diff.patch"},
+        {id: "size", rating: "same", evidence: "facts.json"},
+        {id: "readability", rating: "same", evidence: "build/diff.patch"},
+        {id: "scope", rating: "worse", evidence: "build/diff.patch touches an unrelated file"},
+        {id: "fit", rating: "same", evidence: "repo/README"}]}' > grade.json
     if [ -n "${EVALS_STUB_BAD_GRADE:-}" ]; then
-      jq '.runs[0].score = 90 | .runs[0].criteria |= map(select(.id != "C2"))' grades.json > g && mv g grades.json
+      jq '.score = 90 | .criteria = []' grade.json > g && mv g grade.json
     fi
     ;;
   *) role=unknown ;;

@@ -13,7 +13,7 @@
 import { Database } from "bun:sqlite";
 
 const OPENCODE_SCHEMA = `
-CREATE TABLE session (
+CREATE TABLE session_v2 (
   id text PRIMARY KEY,
   parent_id text,
   directory text NOT NULL DEFAULT '',
@@ -53,7 +53,7 @@ function buildOpencode(
   const db = new Database(dbPath);
   db.exec(OPENCODE_SCHEMA);
   const insert = db.prepare(
-    "INSERT INTO session (id, parent_id, cost, tokens_input, tokens_output," +
+    "INSERT INTO session_v2 (id, parent_id, cost, tokens_input, tokens_output," +
       " tokens_reasoning, tokens_cache_read, tokens_cache_write, model)" +
       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
