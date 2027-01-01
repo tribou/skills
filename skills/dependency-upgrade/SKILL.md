@@ -20,20 +20,26 @@ List every available update in one table: package, current (from the lockfile), 
 
 | Update | Action |
 | --- | --- |
-| Exact pin (no `^` or `~`) or a non-semver source (git, file, workspace) | Skip. Someone pinned it on purpose. Bump it only when the user names it. |
-| Patch or minor | Apply. |
-| Major | Decide all of them as one batch: one question, with the upgrade guide linked for each. A major the user named by package and version is already approved; "update everything" or "latest" approves none. Unattended default: apply none, and write the batch as one ask item. |
+| Exact pin, or a non-semver source (git, file, workspace) | Skip. Someone pinned it on purpose. Bump it only when the user names it. |
+| Patch or minor, from 1.0 up; patch in 0.x | Apply. |
+| Major, or a minor in 0.x, which may break like a major | Decide all of them as one batch: one question, with the upgrade guide linked for each. A major the user named by package and version is already approved; "update everything" or "latest" approves none. Unattended default: apply none, and write the batch as one ask item. |
+
+An exact pin allows one version only, and each ecosystem writes it differently: `1.2.3` in `package.json`, `=1.2.3` in `Cargo.toml`, `==1.2.3` in Python, `'1.2.3'` or `'= 1.2.3'` in a `Gemfile`. A plain `1.2.3` in `Cargo.toml` is a caret range, and a `require` in `go.mod` is a minimum, so neither is a pin. In Go, a `replace` to a fixed version is one.
 
 Keep a package's published peer ranges as they are unless the user agrees to change that contract. Don't trust semver alone when release notes say a minor breaks something.
 
 For a dry run, return the table and stop. Write nothing to a manifest or lockfile.
+
+## Branch and PR
+
+Unless the skill or playbook that sent you here opens the PR itself: start in a worktree on its own branch (**using-git-worktrees**), and finish with `<skills>/tstack/playbooks/opening-a-pr.md`, which runs the local review before the PR opens. Never commit to or push the default branch.
 
 ## Steps
 
 1. **Baseline.** Before the first write to a manifest or lockfile, run the checks that would catch a regression from these bumps: the repo's required checks, then install or resolve, build, typecheck, tests and lint as the bumped packages' users need. Use frozen, non-writing installs. Record each exact command and its result.
    - A check that already fails, or can't run, is a failure already there. Confirm it reproduces, record it, keep it out of the bump, and report it in one line. Go on while the other checks still resolve the dependencies and exercise the code that uses the bumped packages.
    - Stop and report what is missing only when they don't: the install can't resolve, or no check that runs touches that code.
-2. **Use the ecosystem's own tool.** When the ecosystem ships an upgrade tool or skill, use it: `npx expo install --fix` and `expo doctor`, the React Native Upgrade Helper, `ng update`, official codemods. Add an upstream upgrade skill to the repo unchanged (`npx skills add <source> --skill <name>`; in tribou/skills, `scripts/npx-skills`), never as a copy inside tstack.
+2. **Use the ecosystem's own tool.** When the ecosystem ships an upgrade tool or skill, use it: `npx expo install --fix` and `npx expo-doctor`, the React Native Upgrade Helper, `ng update`, official codemods. Add an upstream upgrade skill to the repo unchanged (`npx skills add <source> --skill <name>`; in tribou/skills, `scripts/npx-skills`), never as a copy inside tstack.
 3. **Patch and minor bumps** go in one commit. Let the package manager regenerate the lockfile; never edit it by hand. Rerun the baseline.
 4. **Each major, one version at a time.** Take 3 to 4, then 4 to 5, never 3 to 5. For each step:
    1. Read that version's upgrade guide and changelog with **research**.
@@ -46,4 +52,4 @@ For a dry run, return the table and stop. Write nothing to a manifest or lockfil
 
 ## Reply
 
-The bump table with each decision, the baseline commands with their results before and after, failures that were already there, codemods run, majors held and why, and the commit for each step.
+The bump table with each decision, the baseline commands with their results before and after, failures that were already there, codemods run, majors held and why, the commit for each step, and the PR.

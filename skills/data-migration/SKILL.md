@@ -33,9 +33,13 @@ Each step deploys and rolls back on its own. Renaming `name` to `full_name`:
 3. **Backfill.** Copy `name` into `full_name` in batches, off the hot path. Make it safe to rerun and its progress visible: `WHERE full_name IS DISTINCT FROM name`, committed per batch (the **make-operations-idempotent** principle skill).
 4. **Verify.** Count the rows that still differ. Go on only at zero.
 5. **Switch reads** to `full_name`, still writing both. Deploy, and wait out the rollback window.
-6. **Contract.** Stop writing `name`. Drop it in a separate, later deploy, once nothing reads it.
+6. **Contract.** If `name` is `NOT NULL` with no default, drop that constraint first, or every insert that leaves `name` out fails. Then deploy the code that stops writing `name`. Drop the column in a separate, later deploy, once nothing reads it.
 
 To move readers over gradually, switch them per caller behind a feature flag, keep the old interface as an adapter over the new code, or route a growing share of traffic to the new path and retire the old one at zero.
+
+## Branch and PR
+
+Unless the skill or playbook that sent you here opens the PR itself: start in a worktree on its own branch (**using-git-worktrees**), and finish with `<skills>/tstack/playbooks/opening-a-pr.md`, which runs the local review before the PR opens. Never commit to or push the default branch. Each stage that deploys on its own gets its own PR.
 
 ## Rules
 
@@ -48,4 +52,4 @@ To move readers over gradually, switch them per caller behind a feature flag, ke
 
 ## Reply
 
-The map, the stage reached and the proof it passed (the counts), the next stage and the gate before it, the rollback for each stage, and each destructive step waiting for approval with its row count or client versions.
+The map, the stage reached and the proof it passed (the counts), the next stage and the gate before it, the rollback for each stage, and each destructive step waiting for approval with its row count or client versions, and the PR for each stage.
