@@ -73,6 +73,10 @@ The default is `tstack:` with the task, or `/spec-to-build` when a spec exists. 
 | Reclaim disk from old worktrees | `/worktree-cleanup` |
 | Build a feature or fix test first | `/tdd` |
 | Find the root cause of a bug before fixing it | `/systematic-debugging` |
+| Check the docs for the pinned version before writing framework code, or research a library question with citations | `/research` |
+| Move a library, framework or toolchain to a new version | `/dependency-upgrade` |
+| Restructure code and prove nothing a caller sees changed | `/safe-refactor` |
+| Change a schema, stored data or a public API while old and new versions run together | `/data-migration` |
 | Know how code works now, or where new code should live | `/how` |
 | Know why code is shaped this way, or where a number came from | `/why` |
 | Understand a change or subsystem, explained plainly | `/teach` |
@@ -108,6 +112,7 @@ Close calls:
 
 - `/how` explains what the code does. `/why` explains the reasons. `/teach` runs one or both and explains the result plainly.
 - `/requesting-code-review` checks the diff for bugs and repo-rule breaks before the PR. `/interrogate` has several models attack it. `/blast-radius` looks outside the diff.
+- `tstack:` with a refactor runs the Refactor playbook, which decides what to reshape and uses `/safe-refactor` for the moving. Type `/safe-refactor` alone when the target shape is already settled.
 - `/recall` rebuilds context across recent chats. `/ketchup` covers only this chat. `/session-pickup` resumes one specific note, chat or branch.
 - `/ticket` writes one ticket from what's already in hand. `/brainstorm-to-spec` questions the user first and saves a spec that spec-to-build can build.
 - `tstack:` drives one task. `/figure-it-out` designs a run when no playbook fits. `/spec-to-build` builds from a written spec.
