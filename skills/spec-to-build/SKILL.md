@@ -1,6 +1,6 @@
 ---
 name: spec-to-build
-description: Build one or more finished specs in a fresh session, with no plan. A parent coordinates one owner per unblocked unit in its own worktree; each unit is verified, cleaned, reviewed locally, then opened as a PR and handed to pr-steward. Never merges. Type /spec-to-build with issue numbers, spec paths or links.
+description: "Use when building one or more finished specs unattended into ready PRs without merging. Not for draft ideas without a spec (use brainstorm-to-spec), unspec'd tasks (use tstack), or merging (use autopilot-full)."
 disable-model-invocation: true
 ---
 
@@ -11,6 +11,10 @@ Replaces the old two-skill flow (write a plan, then build it) with no plan step.
 Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness. Models come from **tstack-models**, and subagents follow **subagent-rules**.
 
 This run is unattended (the unattended rule in **repo-conventions**). It never asks: it makes any choice it can undo, says what it chose and why, and writes open questions as ask items where the profile says (the **never-block-on-the-human** principle skill).
+
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before creating worktrees or run records if no finished spec exists or the spec is still a draft (route drafts to **brainstorm-to-spec** and unspec'd work to **tstack**).
 
 ## 1. Read the specs
 
