@@ -120,7 +120,7 @@ Close calls:
 
 ## Playbooks and principles
 
-Playbooks are step lists in `tstack/playbooks/`, not skills, so they have no slash command. Describing the task after `tstack:` picks one. They are: feature, bug fix, PR follow-up, investigation, refactor, prototype, unattended run, perf issue, hillclimb and visual parity. The [router](https://github.com/tribou/skills/blob/main/skills/tstack/SKILL.md) has the table that maps a task to each.
+Playbooks are step lists in `tstack/playbooks/`, not skills, so they have no slash command. Describing the task after `tstack:` picks one playbook as the backbone, and adds cross-cutting leaves from `tstack/buckets/` when the task reaches outside the playbook. Playbooks are: feature, bug fix, PR follow-up, investigation, refactor, prototype, unattended run, perf issue, hillclimb and visual parity. The [router](https://github.com/tribou/skills/blob/main/skills/tstack/SKILL.md) has both tables.
 
 tstack has no planning skill and writes no plan documents. The spec, with a done check per part, is the handoff. For a design question, the Prototype playbook or `/architect` settles it in code first.
 
