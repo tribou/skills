@@ -34,7 +34,7 @@ A mechanism the request names (a library, a storage choice, "make a hook") is a 
 | Team-wide done items: tests, lint, CI, docs, review | Leave out |
 | Anything you inferred, guessed or worked out yourself | Leave out |
 
-Never invent the reason for the work, evidence, reproduction steps, numbers or edge cases. With no stated reason, Problem reads `Unknown: why this is wanted.`
+Never invent the reason for the work, evidence, reproduction steps, numbers or edge cases. When the request never says what problem it solves, Problem reads `Unknown: why this is wanted.`
 
 Leave out claims about how the code behaves today, even when the source states them as fact ("X loads too late"). They go stale, and a builder treats them as orders. When the claim is the problem itself, describe what a person sees instead.
 
@@ -58,7 +58,7 @@ When the source leaves open which of two results is wanted, such as fix it or do
 # <Verb + outcome>
 
 ## Problem
-<One or two sentences: what is wrong or missing, for whom, why now.>
+<One or two sentences: what is wrong or missing, and for whom.>
 
 ## Outcome
 <One or two sentences: what is true after it ships.>
