@@ -39,6 +39,14 @@ Pick the lightest rung that fits:
 
 For a package or API that other code will use, write the tutorial a caller would read first, then work back to the code. The doc is the target you check yourself against.
 
+## Routing
+
+1. **Problem first.** State the core problem in two or three sentences before matching any skill. Match on the problem domain, not a single keyword mention (mentioning a PR does not mean `pr-follow-up` alone).
+2. **One primary playbook.** Pick one playbook below, or a standalone workflow named under it, as the backbone. Never skip its mandatory gates.
+3. **Add cross-cutting leaves from buckets.** When the task has needs outside the playbook (such as provenance, blast radius, security, or prior session history), pick one or two rows from **Leaf buckets**, read those files in `buckets/` beside this file, and add only the leaves whose trigger fits. Skip buckets when one playbook covers the whole task.
+4. **Honor applicability gates.** If a selected leaf fails its `## Applicability check`, drop that leaf (`OUT_OF_DOMAIN`) and continue with the rest.
+5. Never route to **autopilot-full**. Only the user starts it.
+
 ## Playbooks
 
 Match the task to one playbook and read its file in `playbooks/` beside this file. Copy its steps into your todo list before starting.
@@ -57,5 +65,18 @@ Match the task to one playbook and read its file in `playbooks/` beside this fil
 | Match baseline screenshots exactly | `playbooks/visual-parity.md` |
 
 Moving a library, framework or toolchain to a new version goes to **dependency-upgrade**. A change to a schema, stored data or a public contract that old and new versions share goes to **data-migration**. Writing or rewriting a ticket, issue, bug, investigation or project brief goes to **ticket**. Recording a decision that is costly to reverse goes to **adr**. Work that starts from a spec goes to **spec-to-build**. An idea with no spec yet goes to **brainstorm-to-spec**, which the user starts. Large or cross-cutting work, or a task no playbook fits, goes to **figure-it-out**.
+
+## Leaf buckets
+
+Read a bucket only when the task reaches outside the chosen playbook. Each bucket lists at most 12 leaves with near-miss boundaries.
+
+| Need | Not here | Bucket |
+| --- | --- | --- |
+| Understand code, provenance, external APIs, or prior chats | Reviewing a diff or changing code | `buckets/investigate-and-context.md` |
+| Shape systems, specs, tickets, decisions, or prompts | Implementing an existing spec or fixing a bug | `buckets/design-and-specs.md` |
+| Build, debug, refactor, upgrade, migrate, or land a PR | Reviewing a diff for blind spots or security | `buckets/build-and-ship.md` |
+| Review a diff, trace blast radius, audit security, verify, or benchmark | Changing code or writing prose | `buckets/review-and-verify.md` |
+| Clean diffs, comments, or prose, and write docs or PR text | Investigating or fixing bugs | `buckets/clean-and-write.md` |
+| Pause work, clean worktrees, log decisions, run herdr, or edit skills | Product code changes | `buckets/ops-and-meta.md` |
 
 Unattended runs don't depend on this skill: spec-to-build, pr-steward and autopilot-full name the leaves they use.

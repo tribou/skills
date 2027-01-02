@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: "Spawn Comment Sicko, fix accepted findings, and offer encodings for claimed constraints."
+description: "Use when a branch diff adds or modifies code comments, lint suppressions, or workaround notes before commit. Not for structural code cleanup (use deslop) or prose edits (use unslop)."
 disable-model-invocation: true
 ---
 
@@ -13,6 +13,10 @@ Spawn Comment Sicko. Act on accepted findings.
 First read the profile from the **repo-conventions** skill. When its `comments` field is `follow the repo`, the repo's own comment rules override Comment Sicko's keep list.
 
 Defer to Comment Sicko's fresh perspective.
+
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before spawning Comment Sicko if the scoped diff adds or edits no code comments, lint ignores, or type suppressions.
 
 ## Scope
 

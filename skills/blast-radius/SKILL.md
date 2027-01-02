@@ -1,6 +1,6 @@
 ---
 name: blast-radius
-description: "Find what a change could break somewhere else before it ships, beyond the diff, and prove the one fact it's safe because of by running real code instead of writing it up. Use for 'blast radius of X', 'what could this break', or reviewing a small diff you don't trust."
+description: "Use when checking what a diff, PR, or proposed change could break in callers or contracts outside its own lines. Not for line-by-line diff bugs (use requesting-code-review) or history (use why)."
 disable-model-invocation: true
 ---
 
@@ -11,6 +11,10 @@ Find what a change breaks somewhere else, before it ships. Use for "blast radius
 Companion to `how` and `why`. `how` tells you what the code does. `why` tells you why it's shaped that way. Blast radius tells you what it breaks somewhere else.
 
 Listing the callers is not the job. The agent can grep those in a second. The job is the breakage grep won't show you.
+
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before tracing or running repros if there is no concrete diff, PR, or proposed change to evaluate outside its own lines. Use `how` for current mechanics or `why` for history instead.
 
 ## Don't trust your own writeup
 

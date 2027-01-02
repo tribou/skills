@@ -1,6 +1,6 @@
 ---
 name: arena
-description: "Spawn N parallel candidates at the same task, pick a base, graft the strongest parts of the losers into it. Use for /arena, 'arena this', 'throw it in the arena', or when one attempt at a non-trivial artifact would lock in the wrong shape."
+description: "Use when a non-trivial or contested design admits multiple valid shapes and one attempt would lock in the wrong choice. Not for mechanical edits, small diffs, or already-settled specs."
 disable-model-invocation: true
 ---
 
@@ -8,9 +8,13 @@ disable-model-invocation: true
 
 Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
-Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before creating worktrees or launching runners if the task is mechanical, has one obvious shape, or repeats a design already settled by a spec or prior arena.
 
 ## Phase A: Frame
+
+Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 Every candidate gets the same prompt, so the prompt is the contract.
 

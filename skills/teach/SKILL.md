@@ -1,6 +1,6 @@
 ---
 name: teach
-description: "Explain a body of work plainly so a person actually understands it. Runs the `how` and `why` skills and weaves what they find into one clear explanation. Use for 'teach me this', 'help me really understand X', 'explain this change or subsystem to me'."
+description: "Use when asked to explain a change or subsystem plainly so a person understands both how it works and why. Not for raw code reference (use how) or restating one reply (use bro)."
 disable-model-invocation: true
 ---
 

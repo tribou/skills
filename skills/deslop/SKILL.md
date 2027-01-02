@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: A code cleanup pass over the branch's diff before commit. Removes defensive checks on trusted paths, casts that dodge the type checker, needless nesting and code that doesn't match its file, without changing behavior. Read by path from spec-to-build and the tstack playbooks, or type /deslop.
+description: "Use when cleaning a branch diff of defensive checks on trusted paths, dodge casts, deep nesting, or style drift before commit. Not for stripping comments (use no-comments) or prose (use unslop)."
 disable-model-invocation: true
 ---
 

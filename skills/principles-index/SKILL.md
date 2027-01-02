@@ -48,3 +48,10 @@ Adapted from the Principles section of pstack's router skill (MIT; `LICENSE` in 
 ## Meta
 
 - **encode-lessons-in-structure**: writing the same instruction a second time. Encode it as a lint, flag, check or script instead.
+
+## Close calls
+
+- **laziness-protocol** caps diff size and avoids extra abstractions. **subtract-before-you-add** orders deletions ahead of additions. **minimize-reader-load** flattens layers and hidden state when tracing code.
+- **foundational-thinking** settles core structures before writing logic. **model-the-domain** replaces scattered conditionals with a domain structure. **type-system-discipline** encodes invariants in static types.
+- **prove-it-works** checks behavior on the real artifact. **explain-the-number** vets a measured metric and its limiter. **test-behavior-not-implementation** keeps tests tied to observable outcomes.
+- **redesign-from-first-principles** reshapes a design for a new requirement. **attack-the-premise** tests a shared assumption after two fixes fail the same gate.

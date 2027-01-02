@@ -1,6 +1,6 @@
 ---
 name: why
-description: "Use for 'why does X work this way', 'why we picked Y', design rationale, regressions, postmortems, or data-backed thresholds. Returns a cited read on decisions and tradeoffs. Use how for runtime behavior."
+description: "Use when asked why code or a threshold is shaped this way, design provenance, regressions, or postmortems. Not for current runtime flow (use how) or impact outside a diff (use blast-radius)."
 disable-model-invocation: true
 ---
 

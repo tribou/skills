@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: "Use for \"interrogate\", \"adversarial review\", \"multi-model review\", \"challenge this\", \"stress test this code\", \"find blind spots\", or \"tear this apart\". Adversaries try to break a change or design, and only findings proven by a run survive."
+description: "Use when you want adversarial multi-model review to try to break a change or contested design with proven repros. Not for routine diff rule checks (use requesting-code-review) or outside-diff impact (use blast-radius)."
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,10 @@ disable-model-invocation: true
 Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it, and "the **x** principle skill" is `principle-x`. harness-map maps every other action to your harness.
 
 Adversaries try to break a change or a design. A finding survives only when a run proves it. Report the findings. Do not apply fixes.
+
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before creating worktrees or starting adversaries if there is no concrete diff, behavior change, or design artifact with verifiable failure modes to attack.
 
 ## Frame
 
