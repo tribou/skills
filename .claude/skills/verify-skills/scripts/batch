@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Run prompts several times each in one sandbox, in parallel, and count passes.
+# Usage: batch <sandbox> <reps> <step>=<prompt-file>...
+# Env: VERIFY_JOBS (default 8 at once), VERIFY_CHECK (a program given the step
+#      name and its result.txt; exit 0 is a pass), VERIFY_BUDGET (default 60
+#      batch runs per branch), and everything drive reads.
+# One probe run goes first, and if claude fails on it nothing else starts. At the
+# first usage limit it starts nothing more and exits 3. Exits 4, starting nothing, when the runs would pass the budget.
+# Exits 1 when a run fails its check or gives no reply.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${1:-}" = --one ]; then
+  sandbox="$2" step="$3" run="$4" file="$5" tally="$6"
+  [ ! -e "$tally/stop" ] || { touch "$tally/skip.$run"; exit 0; }
+  rc=0
+  "$here/drive" "$sandbox" "$run" "$(cat "$file")" > /dev/null 2> "$tally/err.$run" || rc=$?
+  out="$(cat "$sandbox/.evidence")/$run"
+  if [ "$rc" = 3 ]; then
+    touch "$tally/stop" "$tally/limit" "$tally/cut.$run"
+    cat "$tally/err.$run" >&2
+  elif [ "$rc" != 0 ] || ! grep -q '[^[:space:]]' "$out/result.txt"; then
+    touch "$tally/fail.$run"; echo "FAIL  $run (claude gave no usable reply)"; cat "$tally/err.$run" >&2
+    [ -e "$tally/probed" ] || touch "$tally/stop"
+  elif [ -z "${VERIFY_CHECK:-}" ]; then
+    touch "$tally/done.$run"; echo "done  $run"
+  elif why="$("$VERIFY_CHECK" "$step" "$out/result.txt" 2>&1)"; then
+    touch "$tally/pass.$run"; echo "pass  $run"
+  else
+    touch "$tally/fail.$run"; echo "FAIL  $run${why:+: $why}"
+  fi
+  exit 0
+fi
+usage="usage: batch <sandbox> <reps> <step>=<prompt-file>..."
+sandbox="${1:?$usage}" reps="${2:?$usage}"
+shift 2
+[ -f "$sandbox/.verify-skills-sandbox" ] || { echo "not a launch sandbox: $sandbox" >&2; exit 2; }
+[[ "$reps" =~ ^[1-9][0-9]*$ ]] && [ $# -gt 0 ] || { echo "$usage" >&2; exit 2; }
+evidence="$(cat "$sandbox/.evidence")"
+tally="$(mktemp -d)"
+trap 'rm -rf -- "$tally"' EXIT
+jobs=() steps=" "
+for pair in "$@"; do
+  step="${pair%%=*}" file="${pair#*=}"
+  [[ "$pair" == *=* && "$step" =~ ^[A-Za-z0-9._-]+$ && -s "$file" ]] || { echo "bad step: $pair" >&2; exit 2; }
+  [[ "$steps" != *" $step "* ]] || { echo "step named twice: $step" >&2; exit 2; }
+  steps+="$step "
+  for ((i = 1; i <= reps; i++)); do
+    run="$step-${VERIFY_MODEL:-haiku}-$i"
+    [ ! -e "$evidence/$run" ] || { echo "already run in this sandbox: $run. Launch a new sandbox to run it again." >&2; exit 2; }
+    jobs+=("$sandbox" "$step" "$run" "$file" "$tally")
+  done
+done
+planned=$((${#jobs[@]} / 5))
+branch="$(cat "$evidence/.branch" 2>/dev/null || echo unknown)"
+# Written before counting, so two batches started together each see the other.
+runs="$(mktemp "$evidence/.runs.XXXXXX")"
+echo "$planned" > "$runs"
+used=-$planned
+[ -f "$evidence/.branch" ] || echo "$branch" > "$evidence/.branch"
+for f in "$(dirname "$evidence")"/*/.branch; do
+  [ -f "$f" ] && [ "$(cat "$f")" = "$branch" ] || continue
+  for n in "$(dirname "$f")"/.runs.*; do
+    [ ! -f "$n" ] || used=$((used + $(cat "$n" | grep . || echo 0)))
+  done
+done
+if [ $((used + planned)) -gt "${VERIFY_BUDGET:-60}" ]; then
+  echo "over budget: $used runs already made for $branch, $planned more planned, limit ${VERIFY_BUDGET:-60}." >&2
+  echo "Stop and ask the user. Raise VERIFY_BUDGET only with their yes." >&2
+  rm -f -- "$runs"
+  exit 4
+fi
+"$here/batch" --one "${jobs[@]:0:5}"
+touch "$tally/probed"
+if [ ${#jobs[@]} -gt 5 ]; then
+  printf '%s\0' "${jobs[@]:5}" | xargs -0 -n 5 -P "${VERIFY_JOBS:-8}" "$here/batch" --one
+fi
+count() { find "$tally" -name "$1.*" | wc -l | tr -d ' '; }
+python3 - "$evidence" "$tally" <<'PY'
+import json, pathlib, sys
+evidence, tally = map(pathlib.Path, sys.argv[1:])
+runs = [f.name.split(".", 1)[1] for k in ("pass", "fail", "done", "cut") for f in tally.glob(k + ".*")]
+use = [json.loads(p.read_text()) for p in (evidence / r / "usage.json" for r in runs) if p.exists()]
+print(f"== {len(runs)} runs  tokens {sum(u['tokens'] for u in use)}  cost_usd {sum(u['cost_usd'] for u in use):.2f}  evidence {evidence}")
+PY
+echo $(($(count pass) + $(count fail) + $(count "done"))) > "$runs"
+echo "== pass $(count pass)  fail $(count fail)  unchecked $(count "done")  cut off $(count cut)  not started $(count skip)"
+[ ! -e "$tally/limit" ] || exit 3
+[ "$(count fail)" = 0 ]

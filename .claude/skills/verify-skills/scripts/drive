@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Send one prompt to Claude Code in the sandbox and keep the evidence.
 # Usage: drive <sandbox> <step-name> <prompt>
-# Env: VERIFY_MODEL (default haiku), VERIFY_TOOLS (default Read,Glob,Grep).
+# Env: VERIFY_MODEL (default haiku), VERIFY_TOOLS (default Read,Glob,Grep),
+#      VERIFY_MCP=1 (keep the account's connected services, off by default).
+# Exits 3 when the usage limit cut the step off and 1 when claude failed. Either
+# way the reply proves nothing.
 set -euo pipefail
 sandbox="${1:?usage: drive <sandbox> <step-name> <prompt>}"
 step="${2:?step name}"
@@ -11,18 +14,29 @@ evidence="$(cat "$sandbox/.evidence")"
 out="$evidence/$step"
 mkdir -p "$out"
 printf '%s\n' "$prompt" > "$out/prompt.txt"
+allowed="${VERIFY_TOOLS:-Read,Glob,Grep}"
+# Every tool and connected service a step loads is paid for on each call, so
+# load only the allowed ones. --tools takes bare names: Bash(git *) is Bash.
+tools="$(sed 's/([^)]*)//g' <<<"$allowed")"
+# The Skill tool brings every skill's description with it. A typed skill loads
+# without it; any other prompt needs it to show which skills the model starts.
+[[ "$prompt" == /* ]] || tools="Skill,$tools"
+args=(--tools "$tools" --allowedTools "$allowed")
+[ "${VERIFY_MCP:-}" = 1 ] || args+=(--strict-mcp-config)
+rc=0
 (
   cd "$sandbox/project"
   HOME="$sandbox" ANTHROPIC_API_KEY='' timeout "${VERIFY_TIMEOUT:-300}" \
-    claude -p --model "${VERIFY_MODEL:-haiku}" \
-      --allowedTools "${VERIFY_TOOLS:-Read,Glob,Grep}" \
+    claude -p --model "${VERIFY_MODEL:-haiku}" "${args[@]}" \
       --output-format stream-json --verbose "$prompt" \
       </dev/null > "$out/transcript.jsonl" 2> "$out/stderr.txt"
-) || echo "claude exited non-zero; see $out/stderr.txt" >&2
-python3 - "$out" <<'PY'
-import json, sys, pathlib
+) || rc=$?
+[ "$rc" = 0 ] || echo "claude exited $rc; see $out/stderr.txt" >&2
+python3 - "$out" "$rc" <<'PY'
+import json, sys, pathlib, time
 out = pathlib.Path(sys.argv[1])
-calls, result, cost = [], None, None
+calls, result, cost, tokens, limit = [], None, None, 0, None
+failed = sys.argv[2] != "0"
 for line in (out / "transcript.jsonl").read_text().splitlines():
     try:
         d = json.loads(line)
@@ -32,11 +46,27 @@ for line in (out / "transcript.jsonl").read_text().splitlines():
         for c in d["message"]["content"]:
             if c.get("type") == "tool_use":
                 calls.append(f'{c["name"]} {json.dumps(c["input"])}')
+    elif d.get("type") == "rate_limit_event":
+        info = d.get("rate_limit_info") or {}
+        if info.get("status") == "rejected":
+            limit = info
     elif d.get("type") == "result":
         result, cost = d.get("result"), d.get("total_cost_usd")
+        failed = failed or bool(d.get("is_error"))
+        tokens = sum(u.get(k) or 0 for u in (d.get("modelUsage") or {}).values()
+                     for k in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
 (out / "tool-calls.txt").write_text("\n".join(calls) + "\n")
 (out / "result.txt").write_text((result or "") + "\n")
+(out / "usage.json").write_text(json.dumps({"tokens": tokens, "cost_usd": cost or 0, "limited": bool(limit and failed)}) + "\n")
 print("== tool calls"); print("\n".join(calls) or "(none)")
 print("== reply"); print(result)
-print(f"== cost_usd {cost}  evidence {out}")
+print(f"== tokens {tokens}  cost_usd {cost}  evidence {out}")
+if limit and failed:
+    at = limit.get("resetsAt")
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at)) if at else "unknown"
+    print(f"usage limit hit, resets {when}: this step proves nothing, run it again", file=sys.stderr)
+    sys.exit(3)
+if failed:
+    print(f"claude failed: {(result or 'no reply')[:200]}", file=sys.stderr)
+    sys.exit(1)
 PY
