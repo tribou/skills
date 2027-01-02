@@ -31,5 +31,7 @@ evidence="${VERIFY_EVIDENCE_DIR:-$HOME/.local/share/tstack/evidence/verify-skill
 mkdir -p "$evidence"
 cp "$sandbox/install.log" "$evidence/install.log"
 echo "$evidence" > "$sandbox/.evidence"
+# batch counts the runs made for one branch against its budget.
+git -C "$repo" rev-parse --abbrev-ref HEAD > "$evidence/.branch"
 trap - ERR
 echo "$sandbox"
