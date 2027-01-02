@@ -34,7 +34,7 @@ A mechanism the request names (a library, a storage choice, "make a hook") is a 
 | Team-wide done items: tests, lint, CI, docs, review | Leave out |
 | Anything you inferred, guessed or worked out yourself | Leave out |
 
-Never invent the reason for the work, evidence, reproduction steps, numbers or edge cases. With no stated reason, Problem reads `Unknown: why this is wanted.`
+Never invent the reason for the work, evidence, reproduction steps, numbers or edge cases. When the request never says what problem it solves, Problem reads `Unknown: why this is wanted.`
 
 Leave out claims about how the code behaves today, even when the source states them as fact ("X loads too late"). They go stale, and a builder treats them as orders. When the claim is the problem itself, describe what a person sees instead.
 
@@ -48,6 +48,8 @@ Problem and Outcome are one or two sentences each, in every type that has them. 
 
 Acceptance is a numbered list in every type that has it, with Proof as the last item. Merge items that check the same situation, such as the same command, screen or input, into one item when the merged item stays one or two sentences. Keep items about different situations apart. Never nest a list inside an item.
 
+Write each acceptance item as who does what and what they see. Status codes, field names and internal states go only in the proof, when someone checks them. A guard for a neighboring flow names that flow the way its user knows it ("an admin saving a member's details in the portal"), not the screen or code path. When the source gives only a request, file or function name for the flow and doesn't say who uses it, the whole item is `An existing flow keeps working as before. Unknown: who uses this flow`, and a request name goes in the proof.
+
 When the source leaves open which of two results is wanted, such as fix it or document it, don't write acceptance for both. That answer changes what gets built, so ask. With no one to ask, write `Unknown: whether <A> or <B>` and give acceptance only for what holds either way.
 
 **Task** (the default):
@@ -56,7 +58,7 @@ When the source leaves open which of two results is wanted, such as fix it or do
 # <Verb + outcome>
 
 ## Problem
-<One or two sentences: what is wrong or missing, for whom, why now.>
+<One or two sentences: what is wrong or missing, and for whom.>
 
 ## Outcome
 <One or two sentences: what is true after it ships.>
