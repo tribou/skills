@@ -32,6 +32,6 @@ mkdir -p "$evidence"
 cp "$sandbox/install.log" "$evidence/install.log"
 echo "$evidence" > "$sandbox/.evidence"
 # batch counts the runs made for one branch against its budget.
-git -C "$repo" rev-parse --abbrev-ref HEAD > "$evidence/.branch"
+{ git -C "$repo" symbolic-ref -q --short HEAD || git -C "$repo" rev-parse HEAD; } > "$evidence/.branch"
 trap - ERR
 echo "$sandbox"

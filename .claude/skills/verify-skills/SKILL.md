@@ -38,7 +38,7 @@ It runs `claude -p` in `$S/project` with `HOME=$S`, Haiku as the model (`VERIFY_
 
 A step loads only what it may use, because each call pays for everything loaded. Your account's connected services stay out (`VERIFY_MCP=1` keeps them). The Skill tool loads only for a prompt that doesn't start with `/`, where the step may need to show which skill the model starts by itself.
 
-Exit code 3 means the usage limit cut the step off. Its reply proves nothing, so run it again after the reset time it prints.
+Exit code 3 means the usage limit cut the step off. Exit code 1 means `claude` failed. Either way the reply proves nothing. Run the step again, after the reset time if it was the limit.
 
 Write prompts that make the model show its work: ask it to follow the skill, change nothing, and reply with the path of each file it read. "Do no work" alone makes Haiku skip the read. The feature files in `features/` hold tested prompts and pass conditions.
 
@@ -48,7 +48,7 @@ Write prompts that make the model show its work: ask it to follow the skill, cha
 VERIFY_MODEL=opus VERIFY_CHECK=./check .claude/skills/verify-skills/scripts/batch "$S" <reps> <step>=<prompt-file>...
 ```
 
-It drives each prompt `<reps>` times, 8 at once (`VERIFY_JOBS`), and prints the passes, failures, tokens and cost. `VERIFY_CHECK` is a program that gets the step name and the path of `result.txt`, exits 0 for a pass and prints the reason for a failure. One probe run goes first, and at the first usage limit it starts nothing more.
+It drives each prompt `<reps>` times, 8 at once (`VERIFY_JOBS`), and prints the passes, failures, tokens and cost. `VERIFY_CHECK` is a program that gets the step name and the path of `result.txt`, exits 0 for a pass and prints the reason for a failure. One probe run goes first, and if `claude` fails on it nothing else starts. At the first usage limit it starts nothing more. Run what is missing in a new sandbox, because a batch never writes over an earlier run.
 
 It refuses to go past 60 runs for one branch. Then stop and ask the user, with what the runs showed so far. Raise `VERIFY_BUDGET` only with their yes.
 
@@ -59,7 +59,7 @@ For a change of a few lines. The edit must not happen while a batch runs, becaus
 1. **Write the check first.** List what must appear in a good reply, what must not, and what the skill already gets right that could break. Put it in the `VERIFY_CHECK` program, and read every failure yourself.
 2. **Baseline:** 5 runs of the one request that fails, on the current text, with the model that fails. If they pass, stop: there is nothing to fix.
 3. **Each wording:** 5 runs of that request only. Two failures rule a wording out. Never run the other requests to compare wordings. After three failed wordings, stop and ask.
-4. **Review the wording that passed,** before the full set. One reviewer does both jobs in requesting-code-review. If its finding changes the wording, go back to step 3 and have only that finding checked again.
+4. **Review the wording that passed,** before the full set. One reviewer does both jobs in `skills/requesting-code-review/reviewer-prompts.md` in this repo. If its finding changes the wording, go back to step 3 and have only that finding checked again.
 5. **Full set, once, on the final text:** 10 runs of the failing request, and 3 to 5 of each other request the change could affect, on every model that matters. Five runs can miss a failure that shows up once in 20.
 
 ## Evidence

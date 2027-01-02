@@ -18,6 +18,10 @@ if [ "$LIMIT_FROM" -gt 0 ] && [ "$n" -ge "$LIMIT_FROM" ]; then
   echo '{"type":"result","result":"You hit your limit","total_cost_usd":0,"modelUsage":{}}'
   exit 1
 fi
+if [ -n "${BROKEN:-}" ]; then
+  echo '{"type":"result","is_error":true,"result":"API Error: 529 Overloaded","modelUsage":{}}'
+  exit "$BROKEN"
+fi
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}'
 printf '{"type":"result","result":"reply to %s","total_cost_usd":0.5,"modelUsage":{"m":{"inputTokens":1,"outputTokens":2,"cacheReadInputTokens":3,"cacheCreationInputTokens":4}}}\n' "${!#}"
 SH
@@ -103,4 +107,49 @@ SH
   [ "$status" -eq 3 ]
   VERIFY_BUDGET=3 run "$SCRIPTS/batch" "$S" 3 "b=$BATS_TEST_TMPDIR/b.txt"
   [ "$status" -eq 0 ]
+}
+
+@test "verify-skills: an API error is a failure, even when the check would pass it" {
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/check"
+  chmod +x "$BATS_TEST_TMPDIR/check"
+  for code in 0 1; do
+    : > "$LOG"
+    BROKEN=$code VERIFY_CHECK="$BATS_TEST_TMPDIR/check" run "$SCRIPTS/batch" "$S" 3 "s$code=$BATS_TEST_TMPDIR/a.txt"
+    [ "$status" -eq 1 ]
+    [ "$(wc -l < "$LOG")" -eq 1 ]
+    [[ "$output" == *"pass 0  fail 1 "*"not started 2"* ]]
+  done
+}
+
+@test "verify-skills: batches started together can't both pass the budget" {
+  export VERIFY_BUDGET=3
+  for s in one two; do
+    cp -R "$S" "$BATS_TEST_TMPDIR/$s"
+    mkdir -p "$BATS_TEST_TMPDIR/shared/$s"
+    echo topic > "$BATS_TEST_TMPDIR/shared/$s/.branch"
+    echo "$BATS_TEST_TMPDIR/shared/$s" > "$BATS_TEST_TMPDIR/$s/.evidence"
+    "$SCRIPTS/batch" "$BATS_TEST_TMPDIR/$s" 2 "a=$BATS_TEST_TMPDIR/a.txt" > /dev/null 2>&1 &
+  done
+  wait
+  [ "$(wc -l < "$LOG")" -le 3 ]
+}
+
+@test "verify-skills: a step named twice is refused" {
+  run "$SCRIPTS/batch" "$S" 2 "a=$BATS_TEST_TMPDIR/a.txt" "a=$BATS_TEST_TMPDIR/b.txt"
+  [ "$status" -eq 2 ]
+  [ "$(wc -l < "$LOG")" -eq 0 ]
+}
+
+@test "verify-skills: launch records the branch, or the commit when detached" {
+  git clone -q "$REPO_ROOT" "$BATS_TEST_TMPDIR/clone"
+  cp "$SCRIPTS/launch" "$BATS_TEST_TMPDIR/clone/.claude/skills/verify-skills/scripts/launch"
+  cd "$BATS_TEST_TMPDIR/clone"
+  export HOME="$BATS_TEST_TMPDIR/home" VERIFY_EVIDENCE_DIR="$BATS_TEST_TMPDIR/ev" TMPDIR="$BATS_TEST_TMPDIR"
+  mkdir -p "$HOME"
+  git checkout -q -b topic
+  one="$(.claude/skills/verify-skills/scripts/launch one)"
+  [ "$(cat "$(cat "$one/.evidence")/.branch")" = topic ]
+  git checkout -q --detach
+  two="$(.claude/skills/verify-skills/scripts/launch two)"
+  [ "$(cat "$(cat "$two/.evidence")/.branch")" = "$(git rev-parse HEAD)" ]
 }
