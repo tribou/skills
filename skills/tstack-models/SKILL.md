@@ -16,17 +16,19 @@ In Claude Code, roles run Claude models only. Never start another vendor's comma
 | --- | --- | --- |
 | code (feature, refactor, bug fix, perf) | `opus high` | parent |
 | judgment and prose | `opus high` | parent |
-| mechanical edits | `sonnet high` | parent |
-| verification (rerunning a command, checking a finding) | `sonnet high` | parent |
-| arena runners | `opus high`, `sonnet high`, `haiku high` | parent, one seat per runner |
+| mechanical edits | `sonnet medium` | parent |
+| verification (rerunning a command, checking a finding) | `sonnet medium` | parent |
+| triage and ood checks (applicability gates, transcript slicing, narrow classification) | `haiku low` | parent |
+| arena runners | `opus high`, `sonnet high`, `haiku medium` | parent, one seat per runner |
 | arena cross-judge | the first of `sonnet high`, `opus high` whose model differs from the parent's | parent |
 | interrogate reviewers | `opus high`, `sonnet high` | parent, one seat per reviewer |
 | requesting-code-review reviewers | `opus high` | parent |
-| requesting-code-review checker | `sonnet high` | parent |
+| requesting-code-review checker | `sonnet medium` | parent |
 | parallel workers | `sonnet high` | parent |
 
 Rules for every row:
 
+- Keep frontier models (`opus high`) on coding, design, and workflow routing decisions. Use lower effort (`low` or `medium`) on narrow classification, triage, and check roles where extra thinking adds latency or false rejections.
 - Raise a role one effort step, up to `xhigh`, for the hardest or subtlest work. Lower it for routine work. Panel seats keep their listed effort.
 - `fable` runs only when the user named it for the task.
 - If the harness rejects a model, don't pass it again. Fall back to the parent model and say so.
