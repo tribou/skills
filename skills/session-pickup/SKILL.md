@@ -1,6 +1,6 @@
 ---
 name: session-pickup
-description: Resume earlier work from a pause-safely note, an earlier chat or a pushed branch, without redoing what's finished. Type /session-pickup with a note path, branch, session id or nothing.
+description: "Use when resuming one specific pause-safely note, earlier chat, or pushed branch without redoing finished work. Not for broad topic mining across recent chats (use recall) or only this chat (use ketchup)."
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: requesting-code-review
-description: Local, portable review of a diff before its PR opens. A bugs reviewer and a repo-rules reviewer run in parallel, every finding needs a failure scenario and proof, and a separate agent checks each one. Read by path from spec-to-build and the tstack playbooks.
+description: "Use when reviewing a local branch diff or open PR for bugs and repo-rule breaks before shipping. Not for adversarial repro hunting (use interrogate) or impact outside the diff (use blast-radius)."
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,10 @@ disable-model-invocation: true
 Modeled on Anthropic's code-review plugin (anthropics/claude-plugins-official `plugins/code-review`, Apache-2.0; `LICENSE` in this folder). This file is a rewrite, not the plugin's text; its "Not findings" list is adapted from the plugin's false-positive list. It runs the same way in Claude Code and opencode, and never calls a harness's built-in review command.
 
 Other skills named here sit beside this one. Read each at `<skills>/<name>/SKILL.md`, where `<skills>` is the folder that holds this skill's folder as the harness showed it. harness-map maps every other action to your harness. Models come from **tstack-models** (requesting-code-review reviewers and requesting-code-review checker rows).
+
+## Applicability check
+
+Exit with `OUT_OF_DOMAIN: <reason>` before writing scratch files or starting reviewers if there is no branch diff or open PR to review, or if the user asked only about breakage outside the diff (use **blast-radius**).
 
 ## Input
 

@@ -1,6 +1,6 @@
 ---
 name: no-prose
-description: "Audit unstructured agent-facing prose, replace enforceable rules with code, types, lints, and tests, and prune remaining text by blinded ablation. Use for /no-prose."
+description: "Use when auditing unstructured agent instructions to replace enforceable prose with code, types, lints, or tests. Not for prose style cleanup (use unslop) or user docs (use technical-writing)."
 disable-model-invocation: true
 ---
 
